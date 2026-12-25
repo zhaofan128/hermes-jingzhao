@@ -27,11 +27,13 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     SharedPreferences sp; RingView ring; TextView status, chat; EditText input;
     ScrollView scroll; TextToSpeech tts; WebView core; LinearLayout rowBar, topBar; boolean holo=false, torchOn=false; Button holoExit; TextView holoStatus; boolean translateMode=false, ambientOn=false; int morphIdx=0; android.media.MediaPlayer ambientPlayer=null; boolean ttsOk=false, listening=false;
     String emotion="平静"; Handler h=new Handler(Looper.getMainLooper());
-    int gen=0; boolean continuous=false,wakeMode=false,coreReady=false; SpeechRecognizer sr; WaveView wave; Button micBtn,menuBtn; LinearLayout bottomPanel; String pendingSpeak=null,ttsDiag="未初始化"; HttpURLConnection streamConn; long ttftMs=-1; int ttsQueue=0;
+    volatile int gen=0; boolean continuous=false,wakeMode=false; volatile boolean coreReady=false; SpeechRecognizer sr; WaveView wave; Button micBtn,menuBtn; LinearLayout bottomPanel; String pendingSpeak=null,ttsDiag="未初始化"; volatile HttpURLConnection streamConn; long ttftMs=-1; int ttsQueue=0;
     long lastAsrMs=-1,lastApiMs=-1,lastTtsMs=-1,listenStart=0,speakStart=0; int recIndex=0; String lastRecKind="饮品";
     // Lane5: 转场覆盖层 / 环境光适配 / 单手误触防护
     FrameLayout rootView; View dimOverlay; ParticleTransitionView navFx; boolean navFxRunning=false,navWasOpen=false;
     long lastMenuAt=0,lastMicAt=0; int lightMode=0; // 0正常 1强光 2暗光
+    static final String[] GRADE_NAMES={"OBSIDIAN","PAPER","DIM"};
+    int gradeIdx=0; View hudLine;
     android.hardware.SensorManager sensorMgr; android.hardware.Sensor lightSensor; long lastLuxAt=0; float luxSmooth=-1;
     Button sendBtn,stopBtn;
     // Lane3 VIZOR 字体界面: Orbitron 窄体大写字距(Latin 标签) + NotoSansSC(中文正文), 只加载一次缓存
@@ -281,7 +283,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         core.getSettings().setSupportZoom(false); core.getSettings().setTextZoom(100);
         core.setWebViewClient(new WebViewClient(){ public void onPageFinished(WebView v,String u){
             coreReady=true; core.animate().alpha(1f).setDuration(reducedMotion()?0:600).start();
-            applyLayout(); applyLightMode(lightMode);
+            applyGrade(false); applyLayout(); applyLightMode(lightMode);
             if(appPowerSave()){ core.evaluateJavascript("setPaused(true)",null); // 省电: 启动即暂停核心动画,不跑700粒子开机动画
                 h.postDelayed(()->speak(greetText()),600); } else bootAnim();
             if(loadingView!=null){ final View lv=loadingView; loadingView=null;
@@ -309,7 +311,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         awaitingView.setHorizontallyScrolling(false); awaitingView.setPadding(0,0,dp(4),0);
         awaitingView.setIncludeFontPadding(true); // 下划线/字脚不被裁
         hudTop.addView(awaitingView);
-        View hudLine=new View(this); hudLine.setBackgroundColor(0x66FF3B2A); passThrough(hudLine);
+        hudLine=new View(this); hudLine.setBackgroundColor(0x66FF3B2A); passThrough(hudLine);
         LinearLayout.LayoutParams hlp=new LinearLayout.LayoutParams(dp(148),Math.max(1,dp(1)));
         hlp.topMargin=dp(7); hlp.bottomMargin=dp(7); hudTop.addView(hudLine,hlp);
         telemetryView=tv("",10,HUD_DIM); hudLabel(telemetryView,0.16f);
@@ -438,6 +440,17 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     public void onConfigurationChanged(Configuration c){ super.onConfigurationChanged(c); applyLayout(); }
     protected void onActivityResult(int req,int res,Intent data){ super.onActivityResult(req,res,data); Lane2.onOcrResult(this,req,res,data); }
     void corePost(String js){ if(coreReady&&core!=null) core.evaluateJavascript("window.postMessage("+js+",'*')",null); }
+    /** 目标套件三档色阶：OBSIDIAN(默认) / PAPER / DIM；DIM 核心按规格走 light 组变量并降辉光 */
+    void applyGrade(boolean announce){
+        gradeIdx=Math.max(0,Math.min(2,sp.getInt("gradeIdx",0)));
+        boolean paper=gradeIdx==1, dim=gradeIdx==2;
+        corePost("{type:'vizor-silk',grade:'"+(gradeIdx==0?"obsidian":"paper")+"'"+(dim?",gain:1.15":"")+"}");
+        if(awaitingView!=null) awaitingView.setTextColor(paper?0xFF2A0706:0xFFFFEFE8);
+        if(telemetryView!=null) telemetryView.setTextColor(paper?0x995A2A22:HUD_DIM);
+        if(vMarkView!=null) vMarkView.setTextColor(paper?0xFF2A0706:0xFFFFEFE8);
+        if(hudLine!=null) hudLine.setBackgroundColor(paper?0x668E0A18:(dim?0x447A6A66:0x66FF3B2A));
+        if(announce) append("景兆","色阶已切到 "+GRADE_NAMES[gradeIdx]+"，先生。");
+    }
     long lastCoreStateAt=0;
     void coreState(String st){ long nowMs=System.currentTimeMillis();
         if(st.equals(coreStateName)&&nowMs-lastCoreStateAt<300) return;
@@ -445,9 +458,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if(awaitingView!=null){ String label="thinking".equals(st)?"THINKING_":"speaking".equals(st)?"SPEAKING_"
             :"listening".equals(st)?"LISTENING_":"AWAITING_";
             awaitingView.setText(label); fitStatusLabel();
-            awaitingView.setTextColor("idle".equals(st)?0xFFFFEFE8:0xFFFF6A4D); } }
+            boolean paper=gradeIdx==1;
+            awaitingView.setTextColor("idle".equals(st)?(paper?0xFF2A0706:0xFFFFEFE8):(paper?0xFFA0101A:0xFFFF6A4D)); } }
     void menu(){ long nowMs=System.currentTimeMillis(); if(nowMs-lastMenuAt<700) return; lastMenuAt=nowMs;
-        String[] items={"功能卡片","智能体全控","地图导航","音乐","设置","使用指南","全息模式","生活管家","学习助手","娱乐","手机管家","智能增强","行程规划","生活推荐","选歌推荐","任务入口","生成文档","连续对话："+(continuous?"开":"关"),"唤醒词嘿景兆："+(wakeMode?"开":"关"),"主动关心："+(sp.getBoolean("proactive",true)?"开":"关"),"停止播报"};
+        String[] items={"功能卡片","智能体全控","地图导航","音乐","设置","使用指南","全息模式","生活管家","学习助手","娱乐","手机管家","智能增强","行程规划","生活推荐","选歌推荐","任务入口","生成文档","连续对话："+(continuous?"开":"关"),"唤醒词嘿景兆："+(wakeMode?"开":"关"),"主动关心："+(sp.getBoolean("proactive",true)?"开":"关"),"停止播报","核心色阶："+GRADE_NAMES[gradeIdx]};
         AlertDialog menuDlg=hudShow(hud("景兆").setAdapter(hudAdapter(items),(d,w)->{ switch(w){
             case 0: Cards.menu(this); break; case 1: Agent.menu(this); break; case 2: openNavTransition(()->Nav.menu(this),false); break; case 3: Music.menu(this); break;
             case 4: settings(); break; case 5: guide(); break; case 6: toggleHolo(); break;
@@ -459,7 +473,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             case 18: wakeMode=!wakeMode; append("景兆",wakeMode?"唤醒监听已开，先生。前台说「嘿景兆」即可。":"唤醒监听已关，先生。"); if(wakeMode) Voice.listen(this); break;
             case 19: boolean pr=!sp.getBoolean("proactive",true); sp.edit().putBoolean("proactive",pr).apply();
                 append("景兆",pr?"主动关心已开，先生。我会适时找您，不会吵您。":"主动关心已关，先生。您喊我我再来。"); break;
-            case 20: interruptAll(); break; } })); staggerList(menuDlg); }
+            case 20: interruptAll(); break;
+            case 21: gradeIdx=(gradeIdx+1)%3; sp.edit().putInt("gradeIdx",gradeIdx).apply(); applyGrade(true); break; } })); staggerList(menuDlg); }
     // 列表入场 stagger: 逐行淡入上移, 省电/减动效时直接呈现
     void staggerList(AlertDialog d){ if(reducedMotion()||d==null) return;
         try{ ListView lv=d.getListView(); if(lv==null) return;
@@ -670,6 +685,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         append("景兆",""); startThinking(myGen);
         final StringBuilder full=new StringBuilder(); final StringBuilder sentBuf=new StringBuilder();
         new Thread(()->{ long t0=System.currentTimeMillis(); boolean first=true;
+            HttpURLConnection c=null; BufferedReader br=null;
             try{ String url=base.replaceAll("/+$",""); if(!url.endsWith("/chat/completions")) url+="/chat/completions";
                 JSONObject body=new JSONObject(); body.put("model",model); body.put("stream",true);
                 JSONArray msgs=new JSONArray();
@@ -677,18 +693,20 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 msgs.put(new JSONObject().put("role","system").put("content",ctx));
                 putHistory(msgs);
                 body.put("messages",msgs);
-                HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection(); streamConn=c;
+                c=(HttpURLConnection)new URL(url).openConnection(); streamConn=c;
                 c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(60000);
                 c.setRequestProperty("Content-Type","application/json"); c.setRequestProperty("Authorization","Bearer "+key); c.setDoOutput(true);
                 c.getOutputStream().write(body.toString().getBytes("UTF-8"));
                 int code=c.getResponseCode();
                 if(code>=400) throw new Exception("HTTP "+code);
-                BufferedReader br=new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"));
+                br=new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"));
                 String line; boolean any=false;
-                while((line=br.readLine())!=null){ if(myGen!=gen){ br.close(); return; }
+                while((line=br.readLine())!=null){ if(myGen!=gen) return;
                     if(!line.startsWith("data:")) continue; String d=line.substring(5).trim();
                     if(d.equals("[DONE]")) break;
                     try{ JSONObject j=new JSONObject(d);
+                        JSONObject u=j.optJSONObject("usage");
+                        if(u!=null) sp.edit().putLong("tokens",sp.getLong("tokens",0)+u.optLong("total_tokens",0)).apply();
                         JSONArray ch=j.optJSONArray("choices"); if(ch==null||ch.length()==0) continue;
                         JSONObject delta=ch.getJSONObject(0).optJSONObject("delta"); if(delta==null) continue;
                         String piece=delta.optString("content",""); if(piece.isEmpty()) continue;
@@ -714,7 +732,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }catch(Exception e){ if(myGen!=gen) return;
                 flushStreamUi(full.toString(),myGen);
                 if(full.length()==0){ String r=callApi(s); h.post(()->{ if(myGen!=gen) return; setLastChat(r); saveHist("assistant",r); speak(r); }); }
-                    else h.post(()->{ append("景兆","（先生，连接中断了，我先说到这里。）"); maybeContinue(); }); }
+                    else h.post(()->{ append("景兆","（先生，连接中断了，我先说到这里。）"); maybeContinue(); });
+            }finally{
+                if(br!=null) try{ br.close(); }catch(Exception ignored){}
+                if(c!=null) try{ c.disconnect(); }catch(Exception ignored){}
+                if(streamConn==c) streamConn=null;
+            }
         }).start(); }
     String pendingStreamSnap=null; int pendingStreamGen=-1; long lastStreamUiAt=0; boolean streamUiQueued=false;
     void scheduleStreamUi(String snap,int myGen){           // 流式节流: 只保留最新快照, 80ms 合并一次

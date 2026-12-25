@@ -1,7 +1,12 @@
+.gradle/
+build/
+app/build/
 app/out/
+local.properties
 app/assets/tts/
 app/assets/asr-zh/
-app/assets/fonts/
+app/assets/fonts/*
+!app/assets/fonts/Orbitron.ttf
 app/assets/music/
 app/assets/sfx/
 *.apk

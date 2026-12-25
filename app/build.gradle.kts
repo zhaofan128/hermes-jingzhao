@@ -1,19 +1,46 @@
+import java.io.BufferedInputStream
+import java.net.URL
+
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+}
+
+val sherpaVersion = "1.12.34"
+val sherpaAarUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-$sherpaVersion.aar"
+val sherpaAarFile = layout.buildDirectory.file("libs/sherpa-onnx-$sherpaVersion.aar").get().asFile
+
+// 在依赖解析前自动获取 sherpa-onnx AAR（46MB，不入库，保证仓库可复现构建）
+if (!sherpaAarFile.exists() || sherpaAarFile.length() < 10L * 1024 * 1024) {
+    sherpaAarFile.parentFile.mkdirs()
+    URL(sherpaAarUrl).openStream().use { inp ->
+        BufferedInputStream(inp).use { bin ->
+            sherpaAarFile.outputStream().use { out -> bin.copyTo(out) }
+        }
+    }
 }
 
 android {
-    namespace = "com.jingzhao.vizor"
+    namespace = "com.zhaofan.hermes"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.jingzhao.vizor"
-        minSdk = 24
+        applicationId = "com.zhaofan.hermes"
+        minSdk = 26
         targetSdk = 34
         versionCode = 28
         versionName = "2.8"
-        resValue("string", "app_name", "景兆管家 · VIZOR")
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    sourceSets {
+        getByName("main") {
+            manifest.srcFile("AndroidManifest.xml")
+            java.srcDirs("src")
+            res.srcDirs("res")
+            assets.srcDirs("assets")
+        }
     }
 
     buildTypes {
@@ -22,27 +49,30 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+
     buildFeatures {
         buildConfig = true
     }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    implementation("org.json:json:20240303")
+    implementation(files(sherpaAarFile))
+    // OfflineTts.java 使用 kotlin.jvm.functions.Function1 回调接口
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.24")
 }

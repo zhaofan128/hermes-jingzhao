@@ -318,7 +318,14 @@ const cv = document.getElementById('stage');
    tone-mapping step at the end decides how it rolls off. WebGL1 still works, in 8 bit, with the old hue-preserving clamp. */
 const GL_OPTS = { antialias: false, alpha: true, premultipliedAlpha: true, depth: false, powerPreference: 'high-performance' };
 const gl = cv.getContext('webgl2', GL_OPTS) || cv.getContext('webgl', GL_OPTS);
-if (!gl) { if (!EMBED) document.getElementById('nogl').classList.add('show'); return; }
+if (!gl) {
+  if (!EMBED) document.getElementById('nogl').classList.add('show');
+  // 无 WebGL 降级时仍响应宿主色阶协议，保证 OBSIDIAN/PAPER/DIM 切换可见
+  addEventListener('message', e => { const t = e && e.data;
+    if (t && t.type === 'vizor-silk' && t.grade)
+      root.setAttribute('data-theme', t.grade === 'obsidian' || t.grade === 'dark' ? 'dark' : 'light'); });
+  return;
+}
 const GL2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
 const HDR = GL2 && !!gl.getExtension('EXT_color_buffer_float');
 const DERIV = GL2 || !!gl.getExtension('OES_standard_derivatives');
@@ -1950,7 +1957,9 @@ function readTheme() {
     dark: parseFloat(cs.getPropertyValue('--gl-dark')) || 0 };
 }
 function setGrade(g) { root.setAttribute('data-theme', g === 'obsidian' || g === 'dark' ? 'dark' : 'light'); readTheme(); }
-if (EMBED) setGrade('paper'); else readTheme();
+// App 内默认 OBSIDIAN（与目标套件一致），并尊重 ?grade=paper 显式指定
+const gradeParam = new URLSearchParams(location.search).get('grade');
+if (EMBED) setGrade(gradeParam === 'paper' || gradeParam === 'light' ? 'paper' : 'obsidian'); else readTheme();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readTheme);
 
 /* ───────────── render targets ───────────── */
