@@ -353,6 +353,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     float dp(float v){ return v*getResources().getDisplayMetrics().density; }
     TextView tv(String s,int size,int col){ TextView v=new TextView(this); v.setText(s); v.setTextSize(size); v.setTextColor(col);
         v.setIncludeFontPadding(false); notoText(v,false,0.01f); return v; }
+    TextView tv(String s,float size,int col){ TextView v=tv(s,(int)size,col); v.setTextSize(size); return v; }
     // 红色赛博粒子统一色板（HUD_CYAN 为历史名，实际是景兆红，勿改名：其他 lane 在用）
     static final int HUD_BG=0xFF170404,HUD_PANEL=0xFF200606,HUD_CYAN=0xFFFF3B2A,HUD_TEXT=0xFFFFEFE8,
         HUD_SUB=0xFFF0D8CE,HUD_DIM=0xFFFFB3A7,HUD_HINT=0xFFA97A6E,
@@ -412,8 +413,178 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     // 主按钮（发送等关键动作）：实心红渐变 + 暖白字
     Button btnPrimary(Button b){ b.setBackground(chipBg(true)); b.setTextColor(0xFFFFF6F0);
         notoText(b,true,0.14f); return b; }
-    GradientDrawable hudBg(){ GradientDrawable g=grad(0xFF1E0505,0xFF100202,12);
-        g.setStroke(Math.max(1,dp(1)),0x4DFF3B2A); return g; }
+    GradientDrawable hudBg(){ GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xF2160404,0xF20A0101});
+        g.setCornerRadius(dp(18)); g.setStroke(Math.max(1,dp(1)),0x66FF3B2A); return g; }
+    // ===================== VIZOR 统一面板 UI（一级菜单 / 二级菜单 / 设置） =====================
+    static class VItem {
+        final String group, title, sub, badge;
+        VItem(String group, String title, String sub, String badge){ this.group=group; this.title=title; this.sub=sub; this.badge=badge; }
+    }
+    interface VizorClick { void on(int idx); }
+
+    GradientDrawable vizorPanelBg(){
+        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xF7160405,0xF80A0101});
+        g.setCornerRadius(dp(18)); g.setStroke(Math.max(1,dp(1)),0x66FF3B2A); return g;
+    }
+    GradientDrawable vizorCardBg(){
+        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xCC1C0606,0xCC120303});
+        g.setCornerRadius(dp(12)); g.setStroke(Math.max(1,dp(1)),0x33FF6A4D); return g;
+    }
+    GradientDrawable vizorBadgeBg(){
+        GradientDrawable g=new GradientDrawable(); g.setColor(0x26FF3B2A); g.setCornerRadius(dp(10));
+        g.setStroke(Math.max(1,dp(1)),0x66FF6A4D); return g;
+    }
+    StateListDrawable vizorRowBg(){
+        StateListDrawable st=new StateListDrawable();
+        GradientDrawable pressed=new GradientDrawable(); pressed.setColor(0x33FF3B2A); pressed.setCornerRadius(dp(10));
+        st.addState(new int[]{android.R.attr.state_pressed},pressed);
+        st.addState(new int[]{android.R.attr.state_focused},pressed);
+        st.addState(new int[]{},new ColorDrawable(0)); return st;
+    }
+    View vizorDivider(int alpha){
+        View v=new View(this);
+        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            new int[]{Color.argb(alpha,255,59,42),Color.argb(alpha/3,255,59,42),0x00FF3B2A});
+        v.setBackground(g); return v;
+    }
+    View vizorHeader(String kicker, String title, View.OnClickListener onClose){
+        LinearLayout hd=new LinearLayout(this); hd.setOrientation(LinearLayout.HORIZONTAL); hd.setGravity(Gravity.CENTER_VERTICAL);
+        hd.setPadding(dp(16),dp(14),dp(12),dp(10));
+        View bar=new View(this); GradientDrawable bbg=new GradientDrawable(); bbg.setColor(0xFFFF3B2A); bbg.setCornerRadius(dp(2));
+        bar.setBackground(bbg); hd.addView(bar,new LinearLayout.LayoutParams(dp(3),dp(38)));
+        LinearLayout titles=new LinearLayout(this); titles.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(0,-2,1); tlp.leftMargin=dp(12); hd.addView(titles,tlp);
+        TextView k=tv("VIZOR // "+kicker,9,0xFFFF6A4D); hudLabel(k,0.26f); k.setIncludeFontPadding(false); titles.addView(k);
+        TextView t=tv(title,22,HUD_TEXT); notoText(t,true,0.05f); t.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(-1,-2); tp.topMargin=dp(4); titles.addView(t,tp);
+        if(onClose!=null){
+            TextView x=tv("✕",15,HUD_DIM); x.setGravity(Gravity.CENTER);
+            GradientDrawable xbg=new GradientDrawable(); xbg.setColor(0x1AFF3B2A); xbg.setCornerRadius(dp(10));
+            xbg.setStroke(Math.max(1,dp(1)),0x44FF6A4D); x.setBackground(xbg);
+            x.setContentDescription("关闭"); x.setOnClickListener(onClose); pressFeedback(x);
+            hd.addView(x,new LinearLayout.LayoutParams(dp(40),dp(40)));
+        }
+        return hd;
+    }
+    /** 统一 VIZOR 玻璃面板弹窗：header + 可滚动内容 + 可选 footer；autoHeight=false 时占屏高 92% */
+    Dialog showVizorSheet(String kicker, String title, View content, View footer, boolean autoHeight){
+        final Dialog[] holder=new Dialog[1];
+        FrameLayout root=new FrameLayout(this);
+        root.setPadding(dp(10),dp(26),dp(10),dp(22));
+        root.setBackgroundColor(0);
+        LinearLayout panel=new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(vizorPanelBg()); panel.setElevation(dp(14)); panel.setClickable(true);
+        View.OnClickListener close=v->{ if(holder[0]!=null) holder[0].dismiss(); };
+        panel.addView(vizorHeader(kicker,title,close),new LinearLayout.LayoutParams(-1,-2));
+        panel.addView(vizorDivider(0xBB),new LinearLayout.LayoutParams(-1,Math.max(1,dp(1))));
+        ScrollView sv=new ScrollView(this); sv.setFillViewport(false); sv.setVerticalFadingEdgeEnabled(true);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER); sv.setVerticalScrollBarEnabled(false); sv.setHorizontalScrollBarEnabled(false);
+        sv.setBackgroundColor(0);
+        if(content!=null) sv.addView(content,new FrameLayout.LayoutParams(-1,-2));
+        panel.addView(sv,new LinearLayout.LayoutParams(-1,0,1f));
+        if(footer!=null) panel.addView(footer,new LinearLayout.LayoutParams(-1,-2));
+        int screenW=getResources().getDisplayMetrics().widthPixels, screenH=getResources().getDisplayMetrics().heightPixels;
+        int availH=Math.max(dp(240),screenH-dp(26)-dp(22));
+        int panelH;
+        if(autoHeight){
+            int cw=Math.max(dp(200),screenW-dp(20));
+            int ch=0, fh=0;
+            if(content!=null){
+                content.measure(View.MeasureSpec.makeMeasureSpec(cw,View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+                ch=content.getMeasuredHeight();
+            }
+            if(footer!=null){
+                footer.measure(View.MeasureSpec.makeMeasureSpec(cw,View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+                fh=footer.getMeasuredHeight();
+            }
+            panelH=Math.min((int)(availH*0.94),dp(72)+ch+fh+dp(8));
+            panelH=Math.max(panelH,dp(160));
+        }else panelH=(int)(availH*0.96);
+        root.addView(panel,new FrameLayout.LayoutParams(-1,panelH,Gravity.CENTER));
+        Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.setContentView(root);
+        d.setCanceledOnTouchOutside(true);
+        d.show();
+        Window w=d.getWindow();
+        if(w!=null){
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(lightMode==0?0.78f:0.9f);
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT);
+        }
+        holder[0]=d;
+        root.setOnClickListener(v->d.dismiss());
+        if(!reducedMotion()){
+            root.setAlpha(0f); panel.setTranslationY(dp(18)); panel.setScaleX(0.97f); panel.setScaleY(0.97f);
+            root.animate().alpha(1f).setDuration(180).start();
+            panel.animate().translationY(0f).scaleX(1f).scaleY(1f).setDuration(260)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f)).start();
+        }
+        return d;
+    }
+    /** 统一分组菜单（一级/二级）：编号 + 标题 + 说明 + 状态徽标 + ›，分组标题与 stagger 入场 */
+    void showVizorMenu(String kicker, String title, final VItem[] items, final VizorClick cb){
+        final Dialog[] menuDlg=new Dialog[1];
+        LinearLayout list=new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(10),dp(4),dp(10),dp(10));
+        ArrayList<View> rows=new ArrayList<>();
+        String lastGroup=null;
+        for(int i=0;i<items.length;i++){
+            final int idx=i; final VItem it=items[i];
+            if(it.group!=null&&!it.group.equals(lastGroup)){
+                lastGroup=it.group;
+                LinearLayout gh=new LinearLayout(this); gh.setOrientation(LinearLayout.HORIZONTAL); gh.setGravity(Gravity.CENTER_VERTICAL);
+                gh.setPadding(dp(8),dp(12),dp(8),dp(4));
+                TextView g=tv(it.group,9,0xFFFF6A4D); hudLabel(g,0.24f); g.setIncludeFontPadding(false); gh.addView(g);
+                View gl=new View(this);
+                gl.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{0x55FF3B2A,0x00FF3B2A}));
+                LinearLayout.LayoutParams glp=new LinearLayout.LayoutParams(0,Math.max(1,dp(1)),1);
+                glp.leftMargin=dp(10); gh.addView(gl,glp);
+                list.addView(gh,new LinearLayout.LayoutParams(-1,-2));
+            }
+            LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(58)); row.setPadding(dp(8),dp(9),dp(8),dp(9));
+            row.setBackground(vizorRowBg()); row.setClickable(true);
+            TextView num=tv(String.format(Locale.US,"%02d",i+1),10,0x88FF6A4D); hudLabel(num,0.06f);
+            num.setIncludeFontPadding(false); row.addView(num,new LinearLayout.LayoutParams(dp(26),-2));
+            View vl=new View(this); vl.setBackgroundColor(0x33FF6A4D);
+            LinearLayout.LayoutParams vlp=new LinearLayout.LayoutParams(Math.max(1,dp(1)),dp(26));
+            vlp.leftMargin=dp(2); vlp.rightMargin=dp(10); row.addView(vl,vlp);
+            LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+            row.addView(mid,new LinearLayout.LayoutParams(0,-2,1));
+            TextView t=tv(it.title,15.5f,HUD_TEXT); notoText(t,false,0.02f); t.setIncludeFontPadding(false); mid.addView(t);
+            if(it.sub!=null&&!it.sub.isEmpty()){
+                TextView s=tv(it.sub,11,HUD_HINT); notoText(s,false,0.01f); s.setIncludeFontPadding(false);
+                LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2); sp.topMargin=dp(3); mid.addView(s,sp);
+            }
+            if(it.badge!=null&&!it.badge.isEmpty()){
+                TextView bd=tv(it.badge,10,HUD_BRIGHT); notoText(bd,true,0.05f); bd.setIncludeFontPadding(false);
+                bd.setPadding(dp(9),dp(4),dp(9),dp(4)); bd.setBackground(vizorBadgeBg());
+                LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(-2,-2); blp.leftMargin=dp(6); row.addView(bd,blp);
+            }
+            TextView chev=tv("›",18,0x99FF6A4D); notoText(chev,false,0); chev.setIncludeFontPadding(false);
+            LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(-2,-2); clp.leftMargin=dp(6); row.addView(chev,clp);
+            row.setOnClickListener(v->{ if(menuDlg[0]!=null) menuDlg[0].dismiss(); if(cb!=null) cb.on(idx); });
+            list.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            rows.add(row);
+            if(i<items.length-1){
+                View dv=new View(this); dv.setBackgroundColor(0x1AFF3B2A);
+                LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(-1,Math.max(1,dp(1))); dlp.leftMargin=dp(44); dlp.rightMargin=dp(8);
+                list.addView(dv,dlp);
+            }
+        }
+        menuDlg[0]=showVizorSheet(kicker,title,list,null,true);
+        if(!reducedMotion()){
+            for(int i=0;i<rows.size();i++){
+                View r=rows.get(i); r.setAlpha(0f); r.setTranslationY(dp(12));
+                r.animate().alpha(1f).translationY(0f).setStartDelay(Math.min(i,14)*24L).setDuration(220).start();
+            }
+        }
+    }
     AlertDialog.Builder hud(String title){ return new AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_NoActionBar).setTitle(title); }
     AlertDialog hudShow(AlertDialog.Builder b){ return hudShow(b,0.92f,-2); }
     AlertDialog hudShow(AlertDialog.Builder b,float wr,float hr){ return hudShow(b,wr,hr<0?-2:(int)(getResources().getDisplayMetrics().heightPixels*hr)); }
@@ -445,11 +616,20 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         st.addState(new int[]{android.R.attr.state_pressed},pressed);
         st.addState(new int[]{android.R.attr.state_focused},pressed);
         st.addState(new int[]{},new ColorDrawable(0)); return st; }
-    ArrayAdapter<String> hudAdapter(String[] items){ return new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,items){
-        public View getView(int pos,View cv,ViewGroup parent){ TextView t=(TextView)super.getView(pos,cv,parent);
-            t.setTextColor(HUD_SUB); t.setTextSize(15.5f); t.setIncludeFontPadding(false); notoText(t,false,0.04f);
-            t.setGravity(Gravity.CENTER_VERTICAL); t.setMinHeight(dp(52));
-            t.setPadding(dp(20),dp(13),dp(20),dp(13)); t.setBackground(hudItemBg()); return t; } }; }
+    ArrayAdapter<String> hudAdapter(final String[] items){ return new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,items){
+        public View getView(int pos,View cv,ViewGroup parent){
+            LinearLayout row=new LinearLayout(MainActivity.this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(56)); row.setPadding(dp(18),dp(11),dp(16),dp(11)); row.setBackground(hudItemBg());
+            TextView num=tv(String.format(Locale.US,"%02d",pos+1),10,0x88FF6A4D); hudLabel(num,0.06f); num.setIncludeFontPadding(false);
+            row.addView(num,new LinearLayout.LayoutParams(dp(26),-2));
+            View vl=new View(MainActivity.this); vl.setBackgroundColor(0x33FF6A4D);
+            LinearLayout.LayoutParams vlp=new LinearLayout.LayoutParams(Math.max(1,dp(1)),dp(24));
+            vlp.leftMargin=dp(2); vlp.rightMargin=dp(10); row.addView(vl,vlp);
+            TextView t=tv(items[pos],15.5f,HUD_SUB); notoText(t,false,0.03f); t.setIncludeFontPadding(false);
+            row.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+            TextView chev=tv("›",17,0x88FF6A4D); notoText(chev,false,0); chev.setIncludeFontPadding(false);
+            row.addView(chev,new LinearLayout.LayoutParams(-2,-2));
+            return row; } }; }
     // 输入框底：聚焦时描边变亮、底色微抬
     StateListDrawable hudEditBg(){ StateListDrawable st=new StateListDrawable();
         GradientDrawable focused=grad(0xFF2E0806,0xFF200606,8);
@@ -737,10 +917,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if(warn) h.postDelayed(()->{ if(taskStartAt==now) coreState("idle"); },1500);
     }
     void showIslandTimeline(){
+        final Dialog[] dd=new Dialog[1];
         StringBuilder sb=new StringBuilder();
         for(int i=0;i<islandEvents.size();i++) sb.append(islandEvents.get(i)).append(i<islandEvents.size()-1?"\n":"");
-        hudShow(hud("任务灵动岛 · 时间轴").setView(hudBody(sb.length()==0?"暂无任务记录":sb.toString()))
-            .setPositiveButton("知道了",null));
+        dd[0]=showVizorSheet("ISLAND TIMELINE","任务灵动岛 · 时间轴",
+            vizorTextBody(sb.length()==0?"暂无任务记录":sb.toString()),
+            vizorFooterBtn("知道了",true,v->{ if(dd[0]!=null) dd[0].dismiss(); }),true);
     }
     long lastCoreStateAt=0;
     void coreState(String st){ long nowMs=System.currentTimeMillis();
@@ -1440,40 +1622,138 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             InputStream in=c.getResponseCode()<400?c.getInputStream():c.getErrorStream();
             String resp=new String(readAll(in),"UTF-8");
             return new JSONObject(resp).optString("text",""); }catch(Exception e){ return null; } }
-    void settings(){ LinearLayout lay=new LinearLayout(this); lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(20),dp(4),dp(20),dp(14));
-        lay.setBackgroundColor(0);
-        lay.addView(hudHead("智能模型")); EditText base=new EditText(this); base.setHint("API 地址，如 https://developer.amd.com.cn/radeon/api/v1");
-        base.setText(sp.getString("base","https://developer.amd.com.cn/radeon/api/v1")); lay.addView(base);
+    // ===== 设置页组件（VIZOR 分组卡片 / 字段 / 开关行 / 动作行 / 滑块） =====
+    LinearLayout vizorCard(String code, String title){
+        LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(vizorCardBg()); box.setPadding(dp(14),dp(12),dp(14),dp(12));
+        LinearLayout head=new LinearLayout(this); head.setOrientation(LinearLayout.HORIZONTAL); head.setGravity(Gravity.CENTER_VERTICAL);
+        View bar=new View(this); GradientDrawable b=new GradientDrawable(); b.setColor(0xFFFF3B2A); b.setCornerRadius(dp(2));
+        bar.setBackground(b); head.addView(bar,new LinearLayout.LayoutParams(dp(3),dp(15)));
+        TextView h=tv(title,13.5f,HUD_TEXT); notoText(h,true,0.06f); h.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(0,-2,1); hp.leftMargin=dp(8); head.addView(h,hp);
+        if(code!=null&&!code.isEmpty()){ TextView c=tv(code,8,0x99FF6A4D); hudLabel(c,0.24f); c.setIncludeFontPadding(false); head.addView(c); }
+        box.addView(head,new LinearLayout.LayoutParams(-1,-2));
+        return box;
+    }
+    void vizorSub(LinearLayout box, String text){
+        TextView t=tv(text,11.5f,HUD_BRIGHT); notoText(t,true,0.04f); t.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.topMargin=dp(14); box.addView(t,lp);
+        View d=new View(this); d.setBackgroundColor(0x22FF6A4D);
+        LinearLayout.LayoutParams dp2=new LinearLayout.LayoutParams(-1,Math.max(1,dp(1))); dp2.topMargin=dp(6); box.addView(d,dp2);
+    }
+    void vizorField(LinearLayout box, String label, EditText e, boolean secret){
+        TextView l=tv(label,11,HUD_DIM); notoText(l,false,0.04f); l.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.topMargin=dp(10); box.addView(l,lp);
+        if(secret) e.setInputType(0x81);
+        e.setTextColor(HUD_TEXT); e.setHintTextColor(HUD_HINT); e.setTextSize(14.5f); e.setIncludeFontPadding(false);
+        e.setSingleLine(true); e.setMinHeight(dp(46)); e.setBackground(hudEditBg());
+        e.setPadding(dp(12),dp(10),dp(12),dp(10));
+        if(Build.VERSION.SDK_INT>=29) e.setTextCursorDrawable(new ColorDrawable(HUD_BRIGHT));
+        LinearLayout.LayoutParams elp=new LinearLayout.LayoutParams(-1,-2); elp.topMargin=dp(5); box.addView(e,elp);
+    }
+    void vizorSwitchRow(LinearLayout box, String title, String sub, CheckBox cb){
+        LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0,dp(8),0,dp(8));
+        LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+        row.addView(mid,new LinearLayout.LayoutParams(0,-2,1));
+        TextView t=tv(title,14.5f,HUD_TEXT); notoText(t,false,0.02f); t.setIncludeFontPadding(false); mid.addView(t);
+        if(sub!=null&&!sub.isEmpty()){
+            TextView s=tv(sub,10.5f,HUD_HINT); notoText(s,false,0.01f); s.setIncludeFontPadding(false);
+            LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2); sp.topMargin=dp(2); mid.addView(s,sp);
+        }
+        cb.setText(""); cb.setButtonTintList(android.content.res.ColorStateList.valueOf(HUD_BRIGHT));
+        cb.setMinWidth(dp(48)); cb.setMinHeight(dp(48)); cb.setGravity(Gravity.CENTER);
+        row.addView(cb,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        box.addView(row,new LinearLayout.LayoutParams(-1,-2));
+    }
+    void vizorActionRow(LinearLayout box, String title, String sub, View.OnClickListener click){
+        LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(4),dp(10),dp(4),dp(10)); row.setMinimumHeight(dp(48));
+        row.setBackground(vizorRowBg()); row.setClickable(true);
+        LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+        row.addView(mid,new LinearLayout.LayoutParams(0,-2,1));
+        TextView t=tv(title,14,HUD_SUB); notoText(t,false,0.02f); t.setIncludeFontPadding(false); mid.addView(t);
+        if(sub!=null&&!sub.isEmpty()){
+            TextView s=tv(sub,10.5f,HUD_HINT); notoText(s,false,0.01f); s.setIncludeFontPadding(false);
+            LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2); sp.topMargin=dp(2); mid.addView(s,sp);
+        }
+        TextView chev=tv("›",16,0x99FF6A4D); notoText(chev,false,0); chev.setIncludeFontPadding(false); row.addView(chev);
+        row.setOnClickListener(click); pressFeedback(row);
+        box.addView(row,new LinearLayout.LayoutParams(-1,-2));
+    }
+    void vizorSlider(LinearLayout box, String label, SeekBar sb){
+        TextView l=tv(label,11,HUD_DIM); notoText(l,false,0.04f); l.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.topMargin=dp(10); box.addView(l,lp);
+        sb.setPadding(dp(2),dp(6),dp(2),dp(6));
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(HUD_CYAN));
+        sb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x33FF3B2A));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(HUD_BRIGHT));
+        box.addView(sb,new LinearLayout.LayoutParams(-1,dp(40)));
+    }
+    void vizorTip(LinearLayout box, String text){
+        TextView t=tv(text,11.5f,HUD_DIM); notoText(t,false,0.01f); t.setLineSpacing(dp(2),1.35f);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.topMargin=dp(8); box.addView(t,lp);
+    }
+    LinearLayout vizorTextBody(String text){
+        LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16),dp(12),dp(16),dp(12));
+        TextView t=tv(text,15,HUD_SUB); notoText(t,false,0.015f); t.setLineSpacing(dp(3),1.34f);
+        t.setTextIsSelectable(true); box.addView(t,new LinearLayout.LayoutParams(-1,-2));
+        return box;
+    }
+    LinearLayout vizorFooterBtn(String label, boolean primary, View.OnClickListener click){
+        LinearLayout f=new LinearLayout(this); f.setOrientation(LinearLayout.HORIZONTAL); f.setGravity(Gravity.CENTER_VERTICAL);
+        f.setPadding(dp(14),dp(10),dp(14),dp(12));
+        Button b=btn(label); if(primary) btnPrimary(b); b.setOnClickListener(click);
+        f.addView(b,new LinearLayout.LayoutParams(-1,dp(48)));
+        return f;
+    }
+    void addVizorCard(LinearLayout parent, View card){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.topMargin=dp(12); parent.addView(card,lp);
+    }
+    void settings(){
+        final Dialog[] dd=new Dialog[1];
+        LinearLayout lay=new LinearLayout(this); lay.setOrientation(LinearLayout.VERTICAL);
+        lay.setPadding(dp(12),dp(8),dp(12),dp(14)); lay.setBackgroundColor(0);
+
+        // ---------- MODEL · 智能模型 ----------
+        EditText base=new EditText(this); base.setHint("https://developer.amd.com.cn/radeon/api/v1");
+        base.setText(sp.getString("base","https://developer.amd.com.cn/radeon/api/v1"));
         EditText key=new EditText(this); key.setHint("API key（只存本机）"); key.setText(sp.getString("key",""));
-        key.setInputType(0x81); lay.addView(key);
-        EditText model=new EditText(this); model.setHint("模型名"); model.setText(sp.getString("model","DeepSeek-V4.1-Flash-1214")); lay.addView(model);
-        TextView tip=tv("AMD DeepSeek：地址 developer.amd.com.cn/radeon/api/v1，模型 DeepSeek-V4.1-Flash-1214\nSenseNova：地址 token.sensenova.cn/v1，模型 sensenova-6.9-flash\nkey 只存在您手机里，不上传。\n核心 UI：VIZOR Hermes Suite（MIT，github.com/sjq148632-ai/vizor-hermes-suite）",13,HUD_DIM); lay.addView(tip);
-        lay.addView(hudHead("主动与模式"));
-        CheckBox proactive=new CheckBox(this); proactive.setText("主动关心（适时找先生对话，每天最多3次）");
-        proactive.setChecked(sp.getBoolean("proactive",true)); lay.addView(proactive);
-        CheckBox local=new CheckBox(this); local.setText("本地兜底模式（不走 API，省电省流量，低配手机推荐）");
-        local.setChecked(sp.getBoolean("localMode",false)); lay.addView(local);
-        CheckBox power=new CheckBox(this); power.setText("省电模式（暂停核心动画）");
-        power.setChecked(sp.getBoolean("powerSave",false)); lay.addView(power);
-        lay.addView(hudHead("语音识别（SenseVoice 思路：系统识别+热词纠错，云转写兜底）"));
-        EditText asrBase=new EditText(this); asrBase.setHint("语音转写接口（可选，OpenAI兼容，如 https://api.openai.com/v1）");
-        asrBase.setText(sp.getString("asrBase","")); lay.addView(asrBase);
-        EditText asrKey=new EditText(this); asrKey.setHint("转写接口 key（可选，只存本机）");
-        asrKey.setText(sp.getString("asrKey","")); asrKey.setInputType(0x81); lay.addView(asrKey);
-        EditText asrModel=new EditText(this); asrModel.setHint("转写模型，如 whisper-1");
-        asrModel.setText(sp.getString("asrModel","whisper-1")); lay.addView(asrModel);
-        lay.addView(hudHead("管家声音（原作者 MiniMax Speech 思路，可选云音色）"));
-        EditText ttsBase=new EditText(this); ttsBase.setHint("云语音地址（可选，如 https://api.minimaxi.com/v1）");
-        ttsBase.setText(sp.getString("ttsBase","")); lay.addView(ttsBase);
-        EditText ttsKey=new EditText(this); ttsKey.setHint("云语音 key（可选，只存本机）");
-        ttsKey.setText(sp.getString("ttsKey","")); ttsKey.setInputType(0x81); lay.addView(ttsKey);
-        EditText ttsModel=new EditText(this); ttsModel.setHint("云语音模型，如 speech-2.8-turbo");
-        ttsModel.setText(sp.getString("ttsModel","speech-2.8-turbo")); lay.addView(ttsModel);
-        EditText ttsVoice=new EditText(this); ttsVoice.setHint("云音色 voice_id（MiniMax 控制台选沉稳男声）");
-        ttsVoice.setText(sp.getString("ttsVoice","")); lay.addView(ttsVoice);
-        Button presetMm=btn("一键填 MiniMax 语音（原作者同源）"); presetMm.setOnClickListener(v->{
-            ttsBase.setText("https://api.minimaxi.com/v1"); ttsModel.setText("speech-2.8-turbo"); }); lay.addView(presetMm);
-        Button voicePick=btn("切换本机发音人"); voicePick.setOnClickListener(v->{
+        EditText model=new EditText(this); model.setHint("模型名"); model.setText(sp.getString("model","DeepSeek-V4.1-Flash-1214"));
+        LinearLayout modelCard=vizorCard("MODEL","智能模型");
+        vizorField(modelCard,"API 地址",base,false);
+        vizorField(modelCard,"API Key",key,true);
+        vizorField(modelCard,"模型名",model,false);
+        vizorActionRow(modelCard,"一键填 AMD DeepSeek","developer.amd.com.cn/radeon/api/v1 · DeepSeek-V4.1-Flash-1214",
+            v->{ base.setText("https://developer.amd.com.cn/radeon/api/v1"); model.setText("DeepSeek-V4.1-Flash-1214"); });
+        vizorActionRow(modelCard,"一键填 SenseNova","token.sensenova.cn/v1 · sensenova-6.9-flash",
+            v->{ base.setText("https://token.sensenova.cn/v1"); model.setText("sensenova-6.9-flash"); });
+        vizorActionRow(modelCard,"API / 插件挂载说明","OpenAI 兼容接口与自建后端说明",v->apiInfo());
+        vizorTip(modelCard,"Key 只存在手机本机，不上传。核心 UI 基于 VIZOR Hermes Suite（MIT）。");
+        addVizorCard(lay,modelCard);
+
+        // ---------- VOICE · 语音 ----------
+        CheckBox offlineTts=new CheckBox(this); offlineTts.setChecked(sp.getBoolean("offlineTts",true));
+        CheckBox freeTts=new CheckBox(this); freeTts.setChecked(sp.getBoolean("freeTts",true));
+        EditText ttsBase=new EditText(this); ttsBase.setHint("https://api.minimaxi.com/v1"); ttsBase.setText(sp.getString("ttsBase",""));
+        EditText ttsKey=new EditText(this); ttsKey.setHint("云语音 key（只存本机）"); ttsKey.setText(sp.getString("ttsKey",""));
+        EditText ttsModel=new EditText(this); ttsModel.setHint("speech-2.8-turbo"); ttsModel.setText(sp.getString("ttsModel","speech-2.8-turbo"));
+        EditText ttsVoice=new EditText(this); ttsVoice.setHint("male-qn-jingying"); ttsVoice.setText(sp.getString("ttsVoice",""));
+        EditText asrBase=new EditText(this); asrBase.setHint("https://api.openai.com/v1（可选）"); asrBase.setText(sp.getString("asrBase",""));
+        EditText asrKey=new EditText(this); asrKey.setHint("转写接口 key（只存本机）"); asrKey.setText(sp.getString("asrKey",""));
+        EditText asrModel=new EditText(this); asrModel.setHint("whisper-1"); asrModel.setText(sp.getString("asrModel","whisper-1"));
+        SeekBar pitch=new SeekBar(this); pitch.setMax(100); pitch.setProgress((int)(sp.getFloat("pitch",0.9f)*50));
+        SeekBar rate=new SeekBar(this); rate.setMax(100); rate.setProgress((int)(sp.getFloat("rate",0.95f)*50));
+        LinearLayout voiceCard=vizorCard("VOICE","语音");
+        vizorSwitchRow(voiceCard,"内置离线中文语音","默认发声，不用联网 / 不用语音包",offlineTts);
+        vizorSwitchRow(voiceCard,"免费在线语音兜底","本机没中文包时自动出声，需可用的网络",freeTts);
+        vizorActionRow(voiceCard,"试听声音","按当前音调和语速播报一句",v->{
+            if(ttsOk){ tts.setPitch(pitch.getProgress()/50f); tts.setSpeechRate(rate.getProgress()/50f); }
+            sp.edit().putBoolean("freeTts",freeTts.isChecked()).putBoolean("offlineTts",offlineTts.isChecked())
+                .putFloat("rate",Math.max(0.5f,rate.getProgress()/50f)).apply();
+            Tts.test(this); });
+        vizorActionRow(voiceCard,"切换本机发音人","在系统中文音色之间循环试听",v->{
             try{ ArrayList<android.speech.tts.Voice> zh=new ArrayList<>();
                 for(android.speech.tts.Voice vc:tts.getVoices()) if(vc.getLocale().getLanguage().equals("zh")) zh.add(vc);
                 if(zh.isEmpty()){ Toast.makeText(this,"先生，没有中文发音人",Toast.LENGTH_SHORT).show(); return; }
@@ -1481,58 +1761,97 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 tts.setVoice(zh.get(idx)); sp.edit().putInt("voiceIdx",idx+1).putString("voiceName",zh.get(idx).getName()).apply();
                 Toast.makeText(this,"发音人 "+(idx+1)+"/"+zh.size()+"："+zh.get(idx).getName(),Toast.LENGTH_SHORT).show();
                 speak("先生，我在。这个声音您听着可还顺耳？"); }catch(Exception e){
-                Toast.makeText(this,"先生，发音人切换失败",Toast.LENGTH_SHORT).show(); } }); lay.addView(voicePick);
-        TextView diag=tv("语音诊断："+Tts.diag(this)+"\n识别诊断："+Voice.diag(this),12,0xFFFF8A7A); lay.addView(diag);
-        CheckBox offlineTts=new CheckBox(this); offlineTts.setText("内置离线中文语音（默认发声，不用联网/语音包）"); offlineTts.setChecked(sp.getBoolean("offlineTts",true)); lay.addView(offlineTts);
-        CheckBox freeTts=new CheckBox(this); freeTts.setText("免费在线语音兜底（本机没中文包时自动出声，需VPN节点）"); freeTts.setChecked(sp.getBoolean("freeTts",true)); lay.addView(freeTts);
-        Button asrReset=btn("重新检测语音识别"); asrReset.setOnClickListener(v->{Voice.resetDead(this); Toast.makeText(this,"先生，已清除识别失败记录，下次点语音重新检测",Toast.LENGTH_SHORT).show();}); lay.addView(asrReset);
-        Button ttsFix=btn("下载中文语音包 / 语音设置"); ttsFix.setOnClickListener(v->{ try{
-            startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)); }catch(Exception e){ try{
+                Toast.makeText(this,"先生，发音人切换失败",Toast.LENGTH_SHORT).show(); } });
+        vizorSlider(voiceCard,"音调（默认 0.9）",pitch);
+        vizorSlider(voiceCard,"语速（默认 0.95）",rate);
+        vizorSub(voiceCard,"云音色 · MiniMax / OpenAI 兼容（可选）");
+        vizorActionRow(voiceCard,"一键填 MiniMax 语音","原作者同源：speech-2.8-turbo · male-qn-jingying",
+            v->{ ttsBase.setText("https://api.minimaxi.com/v1"); ttsModel.setText("speech-2.8-turbo"); });
+        vizorField(voiceCard,"云语音地址",ttsBase,false);
+        vizorField(voiceCard,"云语音 Key",ttsKey,true);
+        vizorField(voiceCard,"云语音模型",ttsModel,false);
+        vizorField(voiceCard,"云音色 voice_id",ttsVoice,false);
+        vizorSub(voiceCard,"识别接口 · 可选云转写");
+        vizorField(voiceCard,"语音转写接口",asrBase,false);
+        vizorField(voiceCard,"转写接口 Key",asrKey,true);
+        vizorField(voiceCard,"转写模型",asrModel,false);
+        vizorActionRow(voiceCard,"重新检测语音识别","清除失败记录，下次点语音重试",
+            v->{ Voice.resetDead(this); Toast.makeText(this,"先生，已清除识别失败记录，下次点语音重新检测",Toast.LENGTH_SHORT).show(); });
+        vizorActionRow(voiceCard,"下载中文语音包 / 语音设置","跳转系统文字转语音设置",v->{
+            try{ startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)); }catch(Exception e){ try{
             startActivity(new Intent("com.android.settings.TTS_SETTINGS")); }catch(Exception e2){
-            Toast.makeText(this,"先生，去系统设置搜「文字转语音」下载中文包",Toast.LENGTH_LONG).show(); } } }); lay.addView(ttsFix);
-        TextView usage=tv("用量统计：API 调用 "+sp.getLong("calls",0)+" 次，累计 "+sp.getLong("tokens",0)+" tokens（以接口返回 usage 为准，无返回记 0）",13,HUD_DIM); lay.addView(usage);
-        TextView voiceTip=tv("管家声音：音调 / 语速（贾维斯式沉稳默认 0.9 / 0.95）",13,HUD_DIM); lay.addView(voiceTip);
-        SeekBar pitch=new SeekBar(this); pitch.setMax(100); pitch.setProgress((int)(sp.getFloat("pitch",0.9f)*50)); lay.addView(pitch);
-        SeekBar rate=new SeekBar(this); rate.setMax(100); rate.setProgress((int)(sp.getFloat("rate",0.95f)*50)); lay.addView(rate);
-        Button testVoice=btn("试听声音"); testVoice.setOnClickListener(v->{ if(ttsOk){tts.setPitch(pitch.getProgress()/50f);tts.setSpeechRate(rate.getProgress()/50f);} sp.edit().putBoolean("freeTts",freeTts.isChecked()).putBoolean("offlineTts",offlineTts.isChecked()).putFloat("rate",Math.max(0.5f,rate.getProgress()/50f)).apply(); Tts.test(this); }); lay.addView(testVoice);
-        Button presetAmd=btn("一键填 AMD DeepSeek"); presetAmd.setOnClickListener(v->{base.setText("https://developer.amd.com.cn/radeon/api/v1");model.setText("DeepSeek-V4.1-Flash-1214");}); lay.addView(presetAmd);
-        Button presetSn=btn("一键填 SenseNova"); presetSn.setOnClickListener(v->{base.setText("https://token.sensenova.cn/v1");model.setText("sensenova-6.9-flash");}); lay.addView(presetSn);
-        Button apiInfo=btn("API / 插件挂载说明"); apiInfo.setOnClickListener(v->apiInfo()); lay.addView(apiInfo);
-        for(int i=0;i<lay.getChildCount();i++){ View v=lay.getChildAt(i);
-            if(v instanceof EditText){ EditText et=(EditText)v; et.setTextColor(HUD_TEXT); et.setHintTextColor(HUD_HINT);
-            et.setTextSize(15); et.setIncludeFontPadding(false); et.setMinHeight(dp(48));
-            et.setBackground(hudEditBg()); et.setPadding(dp(14),dp(11),dp(14),dp(11));
-            if(Build.VERSION.SDK_INT>=29) et.setTextCursorDrawable(new ColorDrawable(HUD_BRIGHT));
-            LinearLayout.LayoutParams elp=new LinearLayout.LayoutParams(-1,-2); elp.topMargin=dp(8); et.setLayoutParams(elp); }
-            else if(v instanceof CheckBox){ CheckBox cb=(CheckBox)v; cb.setTextColor(HUD_SUB); cb.setTextSize(14);
-            cb.setMinHeight(dp(44)); cb.setGravity(Gravity.CENTER_VERTICAL);
-            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(HUD_CYAN)); }
-            else if(v instanceof Button){ LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(-1,-2); blp.topMargin=dp(8); v.setLayoutParams(blp); }
-            else if(v instanceof SeekBar){ SeekBar sb=(SeekBar)v; sb.setPadding(dp(4),dp(10),dp(4),dp(10));
-                sb.setProgressTintList(android.content.res.ColorStateList.valueOf(HUD_CYAN));
-                sb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x33FF3B2A));
-                sb.setThumbTintList(android.content.res.ColorStateList.valueOf(HUD_BRIGHT)); }
-            else if(v instanceof TextView){ TextView t=(TextView)v; t.setLineSpacing(dp(3),1.3f);
-                LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(-1,-2);
-                tlp.topMargin=dp(10); t.setLayoutParams(tlp); } }
-        ScrollView sv=new ScrollView(this); sv.setBackgroundColor(0); sv.addView(lay);
-        sv.setVerticalFadingEdgeEnabled(true); sv.setOverScrollMode(View.OVER_SCROLL_NEVER); sv.setVerticalScrollBarEnabled(false); sv.setHorizontalScrollBarEnabled(false);
-        AlertDialog.Builder dlgB=hud("景兆设置").setView(sv)
-            .setPositiveButton("保存",(d,w)->{ sp.edit().putString("base",base.getText().toString().trim())
+            Toast.makeText(this,"先生，去系统设置搜「文字转语音」下载中文包",Toast.LENGTH_LONG).show(); } } });
+        vizorTip(voiceCard,"语音诊断："+Tts.diag(this)+"\n识别诊断："+Voice.diag(this));
+        addVizorCard(lay,voiceCard);
+
+        // ---------- BEHAVIOR · 主动与模式 ----------
+        CheckBox proactive=new CheckBox(this); proactive.setChecked(sp.getBoolean("proactive",true));
+        CheckBox local=new CheckBox(this); local.setChecked(sp.getBoolean("localMode",false));
+        CheckBox power=new CheckBox(this); power.setChecked(sp.getBoolean("powerSave",false));
+        LinearLayout behaviorCard=vizorCard("BEHAVIOR","主动与模式");
+        vizorSwitchRow(behaviorCard,"主动关心","适时主动找先生对话，每天最多 3 次",proactive);
+        vizorSwitchRow(behaviorCard,"本地兜底模式","不走 API，省电省流量，低配手机推荐",local);
+        vizorSwitchRow(behaviorCard,"省电模式","暂停核心动画与高耗电特效",power);
+        addVizorCard(lay,behaviorCard);
+
+        // ---------- ABOUT · 关于与用量 ----------
+        LinearLayout aboutCard=vizorCard("ABOUT","关于与用量");
+        vizorTip(aboutCard,"用量统计：API 调用 "+sp.getLong("calls",0)+" 次，累计 "+sp.getLong("tokens",0)
+            +" tokens（以接口返回 usage 为准，无返回记 0）");
+        vizorTip(aboutCard,"景兆 HERMES 2.8 · VIZOR Optical Core · 离线中文男声与流式识别模型随包内置");
+        addVizorCard(lay,aboutCard);
+
+        // ---------- FOOTER ----------
+        LinearLayout footer=new LinearLayout(this); footer.setOrientation(LinearLayout.HORIZONTAL); footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setPadding(dp(14),dp(10),dp(14),dp(12));
+        Button cancel=btn("取消"); cancel.setOnClickListener(v->{ if(dd[0]!=null) dd[0].dismiss(); });
+        Button save=btn("保存设置"); btnPrimary(save);
+        save.setOnClickListener(v->{
+            sp.edit().putString("base",base.getText().toString().trim())
                 .putString("key",key.getText().toString().trim()).putString("model",model.getText().toString().trim())
                 .putBoolean("localMode",local.isChecked()).putBoolean("powerSave",power.isChecked())
-                .putFloat("pitch",Math.max(0.5f,pitch.getProgress()/50f)).putFloat("rate",Math.max(0.5f,rate.getProgress()/50f)).putString("asrBase",asrBase.getText().toString().trim()).putString("asrKey",asrKey.getText().toString().trim()).putString("asrModel",asrModel.getText().toString().trim()).putBoolean("proactive",proactive.isChecked()).putString("ttsBase",ttsBase.getText().toString().trim()).putString("ttsKey",ttsKey.getText().toString().trim()).putString("ttsModel",ttsModel.getText().toString().trim()).putString("ttsVoice",ttsVoice.getText().toString().trim()).putBoolean("freeTts",freeTts.isChecked()).putBoolean("offlineTts",offlineTts.isChecked()).apply();
-                if(ttsOk){tts.setPitch(pitch.getProgress()/50f);tts.setSpeechRate(rate.getProgress()/50f);}
-                core.evaluateJavascript("setPaused("+(power.isChecked()?"true":"false")+")",null);
-                append("景兆","设置记下了，先生。"); })
-            .setNegativeButton("取消",null); hudShow(dlgB,0.94f,0.92f); }
-    void onboard(){ hudShow(hud("先生，欢迎使用景兆")
-        .setMessage("一键可用，三步：\n1. 点「去设置」选一键填 AMD DeepSeek 或 SenseNova\n2. 粘贴您的 API key 保存\n3. 回来打字或点语音说「嘿景兆」\n\n没有 key 也能用：选本地模式，管家本地陪聊、记偏好、控设备。")
-        .setPositiveButton("去设置",(d,w)->{sp.edit().putBoolean("onboarded",true).apply();settings();})
-        .setNeutralButton("本地模式先用",(d,w)->{sp.edit().putBoolean("onboarded",true).putBoolean("localMode",true).apply();append("景兆","好的先生，先本地陪您。想接模型时去设置填 key 即可。");})
-        .setNegativeButton("知道了",(d,w)->sp.edit().putBoolean("onboarded",true).apply())); }
-    void guide(){ hudShow(hud("景兆使用指南").setView(hudBody("【使用指南】\n· 说话：打字发送，或点语音说「嘿景兆」\n· 记忆：说「我喜欢…/记住…/提醒我…」自动记下\n· 设备指令：打开手电筒/关手电筒、打开微信/QQ/抖音/相机/设置、音量大一点/小一点、还剩多少电\n· 全息：点顶部「全息」横屏全屏核心，适合全息棱镜/投屏，再点任意处退出\n\n【部署指导】\n· 手机版：设置填 OpenAI 兼容 API 地址+key+模型即可，无需服务器\n· 低配手机：开本地兜底+省电模式\n· 自建后端：把 API 地址指向自己的 OpenAI 兼容服务（/v1/chat/completions），景兆即成开源壳\n· 声音：设置里调音调语速并试听\n· 行程：说「明天去学校然后去图书馆」生成任务卡\n· 推荐：先说「我常喝拿铁」，再说「附近推荐喝什么」，说「换一个」换单\n· 提醒：说「30分钟后提醒我喝水」\n· 文档：说「生成文档：周末计划」\n· 任务：点顶部「任务」或说「任务：扫描一下手机」\n\n【娱乐与增强】\n· 娱乐：暂停音乐/下一首/讲个笑话/猜数字/成语接龙/生成壁纸\n· 智能增强：帮我规划周末学习/我的文件/搜一下 xxx/新闻简报\n\n【全App内】\n· 地图导航：说「导航去南昌西站」App内真实地图，搜索/路线/定位跟随/转向播报\n· 功能卡片：菜单第一项，新闻/搜索等全在App内卡片打开\n· 语音：识别语言自动切换，不再报码12；没中文语音包自动在线出声\n【2.0】\n· 声音：内置离线中文男声模型随包打包，默认发声，不用联网不用语音包（设置可关）\n· 地图：红色粒子3D地图，拖动旋转双指缩放，搜索导航都在App内\n· 核心：拖动旋转、双指缩放、双击复位\n· 全息：右上角退出按钮/返回键/顶部下滑退出，左上角显示状态")).setPositiveButton("知道了",null)); }
-    void apiInfo(){ hudShow(hud("API / 插件挂载").setView(hudBody("景兆是开源壳：所有智能来自您挂载的 API。\n\n挂载方式：设置里填任意 OpenAI 兼容接口\nPOST {地址}/chat/completions\nHeader: Authorization: Bearer <key>\nBody: {model, messages:[system管家人格+记忆+历史]}\n\n插件思路：在您的后端做工具层（查天气/日程/智能家居），把后端地址填进来，景兆负责 HUD、语音、记忆与人格，后端负责能力扩展。本地设备指令不走 API，手机直接执行。")).setPositiveButton("知道了",null)); }
+                .putFloat("pitch",Math.max(0.5f,pitch.getProgress()/50f)).putFloat("rate",Math.max(0.5f,rate.getProgress()/50f))
+                .putString("asrBase",asrBase.getText().toString().trim()).putString("asrKey",asrKey.getText().toString().trim())
+                .putString("asrModel",asrModel.getText().toString().trim()).putBoolean("proactive",proactive.isChecked())
+                .putString("ttsBase",ttsBase.getText().toString().trim()).putString("ttsKey",ttsKey.getText().toString().trim())
+                .putString("ttsModel",ttsModel.getText().toString().trim()).putString("ttsVoice",ttsVoice.getText().toString().trim())
+                .putBoolean("freeTts",freeTts.isChecked()).putBoolean("offlineTts",offlineTts.isChecked()).apply();
+            if(ttsOk){ tts.setPitch(pitch.getProgress()/50f); tts.setSpeechRate(rate.getProgress()/50f); }
+            core.evaluateJavascript("setPaused("+(power.isChecked()?"true":"false")+")",null);
+            append("景兆","设置记下了，先生。");
+            if(dd[0]!=null) dd[0].dismiss();
+        });
+        LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(0,dp(48),1f); clp.rightMargin=dp(8);
+        footer.addView(cancel,clp);
+        footer.addView(save,new LinearLayout.LayoutParams(0,dp(48),1.2f));
+        dd[0]=showVizorSheet("CONFIGURATION","设置",lay,footer,false);
+    }
+    void onboard(){
+        final Dialog[] dd=new Dialog[1];
+        LinearLayout f=new LinearLayout(this); f.setOrientation(LinearLayout.VERTICAL); f.setPadding(dp(14),dp(10),dp(14),dp(12));
+        Button go=btn("去设置"); btnPrimary(go);
+        go.setOnClickListener(v->{ sp.edit().putBoolean("onboarded",true).apply(); if(dd[0]!=null) dd[0].dismiss(); settings(); });
+        Button localBtn=btn("本地模式先用");
+        localBtn.setOnClickListener(v->{ sp.edit().putBoolean("onboarded",true).putBoolean("localMode",true).apply();
+            append("景兆","好的先生，先本地陪您。想接模型时去设置填 key 即可。"); if(dd[0]!=null) dd[0].dismiss(); });
+        Button know=btn("知道了");
+        know.setOnClickListener(v->{ sp.edit().putBoolean("onboarded",true).apply(); if(dd[0]!=null) dd[0].dismiss(); });
+        f.addView(go,new LinearLayout.LayoutParams(-1,dp(48)));
+        LinearLayout.LayoutParams l2=new LinearLayout.LayoutParams(-1,dp(48)); l2.topMargin=dp(8); f.addView(localBtn,l2);
+        LinearLayout.LayoutParams l3=new LinearLayout.LayoutParams(-1,dp(48)); l3.topMargin=dp(8); f.addView(know,l3);
+        dd[0]=showVizorSheet("WELCOME","先生，欢迎使用景兆",vizorTextBody(
+            "一键可用，三步：\n1. 点「去设置」选一键填 AMD DeepSeek 或 SenseNova\n2. 粘贴您的 API key 保存\n3. 回来打字或点语音说「嘿景兆」\n\n没有 key 也能用：选本地模式，管家本地陪聊、记偏好、控设备。"),f,true);
+    }
+    void guide(){
+        final Dialog[] dd=new Dialog[1];
+        dd[0]=showVizorSheet("FIELD MANUAL","景兆使用指南",vizorTextBody("【使用指南】\n· 说话：打字发送，或点语音说「嘿景兆」\n· 记忆：说「我喜欢…/记住…/提醒我…」自动记下\n· 设备指令：打开手电筒/关手电筒、打开微信/QQ/抖音/相机/设置、音量大一点/小一点、还剩多少电\n· 全息：点顶部「全息」横屏全屏核心，适合全息棱镜/投屏，再点任意处退出\n\n【部署指导】\n· 手机版：设置填 OpenAI 兼容 API 地址+key+模型即可，无需服务器\n· 低配手机：开本地兜底+省电模式\n· 自建后端：把 API 地址指向自己的 OpenAI 兼容服务（/v1/chat/completions），景兆即成开源壳\n· 声音：设置里调音调语速并试听\n· 行程：说「明天去学校然后去图书馆」生成任务卡\n· 推荐：先说「我常喝拿铁」，再说「附近推荐喝什么」，说「换一个」换单\n· 提醒：说「30分钟后提醒我喝水」\n· 文档：说「生成文档：周末计划」\n· 任务：点顶部「任务」或说「任务：扫描一下手机」\n\n【娱乐与增强】\n· 娱乐：暂停音乐/下一首/讲个笑话/猜数字/成语接龙/生成壁纸\n· 智能增强：帮我规划周末学习/我的文件/搜一下 xxx/新闻简报\n\n【全App内】\n· 地图导航：说「导航去南昌西站」App内真实地图，搜索/路线/定位跟随/转向播报\n· 功能卡片：菜单第一项，新闻/搜索等全在App内卡片打开\n· 语音：识别语言自动切换，不再报码12；没中文语音包自动在线出声\n【2.0】\n· 声音：内置离线中文男声模型随包打包，默认发声，不用联网不用语音包（设置可关）\n· 地图：红色粒子3D地图，拖动旋转双指缩放，搜索导航都在App内\n· 核心：拖动旋转、双指缩放、双击复位\n· 全息：右上角退出按钮/返回键/顶部下滑退出，左上角显示状态"),
+            vizorFooterBtn("知道了",true,v->{ if(dd[0]!=null) dd[0].dismiss(); }),true);
+    }
+    void apiInfo(){
+        final Dialog[] dd=new Dialog[1];
+        dd[0]=showVizorSheet("API / PLUGIN","API / 插件挂载",vizorTextBody("景兆是开源壳：所有智能来自您挂载的 API。\n\n挂载方式：设置里填任意 OpenAI 兼容接口\nPOST {地址}/chat/completions\nHeader: Authorization: Bearer <key>\nBody: {model, messages:[system管家人格+记忆+历史]}\n\n插件思路：在您的后端做工具层（查天气/日程/智能家居），把后端地址填进来，景兆负责 HUD、语音、记忆与人格，后端负责能力扩展。本地设备指令不走 API，手机直接执行。"),
+            vizorFooterBtn("知道了",true,v->{ if(dd[0]!=null) dd[0].dismiss(); }),true);
+    }
     void toggleHolo(){ holo=!holo;
         if(holo){ setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
             menuBtn.setVisibility(View.GONE); bottomPanel.setVisibility(View.GONE);

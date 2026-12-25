@@ -113,8 +113,14 @@ public class Lane5 {
     }
 
     public static void menu(MainActivity a) {
-        String[] items = {"规划目标（拆步骤清单）", "查看计划进度", "我的文件", "网页搜索", "新闻简报"};
-        a.hudShow(a.hud("智能增强").setAdapter(a.hudAdapter(items), (d, w) -> {
+        MainActivity.VItem[] items = {
+            new MainActivity.VItem("PLAN","规划目标（拆步骤清单）","把目标拆成可执行步骤",null),
+            new MainActivity.VItem("PLAN","查看计划进度","查看各计划完成度",null),
+            new MainActivity.VItem("FILES","我的文件","浏览下载目录与文件",null),
+            new MainActivity.VItem("WEB","网页搜索","App 内打开搜索结果",null),
+            new MainActivity.VItem("WEB","新闻简报","今日要闻简报",null),
+        };
+        a.showVizorMenu("INTELLIGENCE","智能增强",items, w -> {
             switch (w) {
                 case 0: planDialog(a); break;
                 case 1: showProgress(a, true); break;
@@ -122,7 +128,7 @@ public class Lane5 {
                 case 3: searchDialog(a); break;
                 case 4: news(a); break;
             }
-        }));
+        });
     }
 
     // ================= 通用小工具 =================

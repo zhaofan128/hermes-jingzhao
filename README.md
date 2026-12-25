@@ -41,6 +41,16 @@ bash app/build.sh
 - 导航 `nav.html` 流畅度优化：标签刷新由 260–650ms 改为与手势同帧（拖动 60fps）、`translate3d` GPU 合成层、轻量描边替代 8 层阴影、预排序标签布局与缓存 DOM 写入、放宽自适应降级避免重建闪烁。
 - 修复流式对话线程可见性、HTTP 连接/Reader 泄漏，补齐流式 `usage.total_tokens` 统计，修复 `app/build.sh` 个人路径硬编码。
 
+## UI 重写（2.8）
+
+一级菜单、全部二级菜单、设置页与说明面板统一为 VIZOR 玻璃控制台风格（原生代码实现，无新增依赖）：
+
+- 统一面板 `showVizorSheet`：TOPBOTTOM 暗红玻璃 + 1px 红描边圆角、红色竖条 header（`VIZOR // KICKER` + 中文大标题 + ✕）、渐变分隔线、stagger 入场动画、点击外部/✕/返回关闭。
+- 分组菜单 `showVizorMenu`：`01/02…` 编号 + 竖线 + 主标题/副标题 + 状态徽标（开/关、OBSIDIAN 等）+ `›`；按 CORE / TOOLS / VOICE / DISPLAY / SYSTEM 分组；点击自动关闭旧面板再执行。
+- 重写范围：主菜单（COMMAND DECK，19 项 5 组）、智能体全控（AGENT CONTROL，11 项 3 组）、娱乐（ENTERTAINMENT，16 项 2 组）、智能增强（INTELLIGENCE，5 项）、地图导航（NAVIGATION，4 项）、功能卡片墙（CARDS）、使用指南、API 说明、欢迎页、灵动岛时间轴。
+- 设置页（CONFIGURATION）改为 4 张分组卡片：MODEL（预设/地址/Key/模型）、VOICE（开关/试听/发音人/音调语速滑块/云音色/识别接口/诊断）、BEHAVIOR（主动关心/本地兜底/省电）、ABOUT（用量与版本），底部固定「取消 / 保存设置」。
+- 旧 `hudAdapter` 列表弹窗同步换为新行样式（编号 + 标题 + `›`），`hudBg` 弹窗背景同步为新玻璃面板；`staggerList` 等旧 UI 代码已移除。
+
 ## 功能精简（2.8）
 
 按使用频率移除了平常用不上的功能及其入口（主菜单、功能卡片墙、使用指南、系统提示词均已同步清理）：

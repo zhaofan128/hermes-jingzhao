@@ -382,7 +382,7 @@ public class Cards {
             hint.setTextSize(12.5f);
             hint.setPadding(a.dp(4), a.dp(2), a.dp(4), a.dp(8));
             grid.addView(hint);
-            final AlertDialog[] holder = new AlertDialog[1];
+            final android.app.Dialog[] holder = new android.app.Dialog[1];
             final boolean[] clicked = {false}; // 连点防护: 只认第一下
             final java.util.ArrayList<View> cardViews = new java.util.ArrayList<>();
             for (int i = 0; i < defs.length; i += 2) {
@@ -419,13 +419,7 @@ public class Cards {
                 }
                 grid.addView(row);
             }
-            ScrollView sv = new ScrollView(a);
-            sv.setBackgroundColor(0);
-            sv.setVerticalFadingEdgeEnabled(true);
-            sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            sv.addView(grid);
-            holder[0] = a.hudShow(a.hud("功能卡片").setView(sv)
-                    .setNegativeButton("关闭", null), 0.96f, 0.9f);
+            holder[0] = a.showVizorSheet("CARDS", "功能卡片", grid, null, true);
             // 卡片墙 stagger 入场: 按墙面顺序逐张落位
             grid.post(() -> {
                 for (int i = 0; i < cardViews.size(); i++) playEnter(a, cardViews.get(i), i);

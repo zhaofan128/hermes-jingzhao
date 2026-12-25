@@ -97,9 +97,13 @@ public class Nav {
     }
 
     public static void menu(final MainActivity a) {
-        String[] items = {"打开地图（看我在哪）", "导航去…（输入目的地）", "搜附近…（如：咖啡 / 便利店）",
-                "说明：定位与数据来源"};
-        a.hudShow(a.hud("地图导航 · 先生请选").setAdapter(a.hudAdapter(items), (d, w) -> {
+        MainActivity.VItem[] items = {
+            new MainActivity.VItem("MAP","打开地图","看我在哪 · 红色粒子 3D 地图",null),
+            new MainActivity.VItem("MAP","导航去…","输入目的地，规划路线与语音播报",null),
+            new MainActivity.VItem("MAP","搜附近…","如：咖啡 / 便利店",null),
+            new MainActivity.VItem("INFO","说明：定位与数据来源","OSM 数据 · 手势 · 跟随 · 光线",null),
+        };
+        a.showVizorMenu("NAVIGATION","地图导航",items, w -> {
             if (w == 0) open(a, null);
             else if (w == 1) promptDest(a, false);
             else if (w == 2) promptDest(a, true);
@@ -108,7 +112,7 @@ public class Nav {
                     + "单指拖动平移（松手带惯性），双指捏合缩放、扭转旋转，双击放大，拖动时自动解除跟随，点地图选目的地会先让您确认，防误触。起点默认用您的实时定位；一时定不到位时，先用上次定位到的位置垫底（地图上精度会显示得比较粗），定位成功后自动换成您的实时位置。没开定位权限也可以直接搜索任意城市。\n\n"
                     + "点「开始导航」后界面只留大按钮，屏幕保持常亮，地图按您的朝向转、按速度缩放，接近转弯处按速度提前语音提醒（驾车更早、步行不吵），到达时也会说一声；「播报」按钮可随时静音。导航中点地图不会改目的地，拖动后跟随会自动回来。强光下自动提亮、夜间自动压暗防眩光，也可点「光线」手动切。步行和驾车在开始导航前切换。")
                     .setPositiveButton("知道了", null));
-        }));
+        });
     }
 
     static void promptDest(final MainActivity a, final boolean nearby) {

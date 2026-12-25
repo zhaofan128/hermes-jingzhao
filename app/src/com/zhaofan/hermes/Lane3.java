@@ -62,13 +62,28 @@ public class Lane3 {
     }
 
     public static void menu(final MainActivity a){
-        String[] items={"暂停音乐","继续播放","下一首","上一首","音量大一点","音量小一点",
-            "讲个笑话","讲个故事","猜数字（1-100）","成语接龙","石头剪刀布",
-            "掷骰子","抛硬币","抽签","生成壁纸（选色系）","退出当前游戏"};
         final String[] cmds={"暂停音乐","继续播放","下一首","上一首","音量大一点","音量小一点",
             "讲个笑话","讲个故事","猜数字","成语接龙","石头剪刀布",
             "掷骰子","抛硬币","抽签","生成壁纸","退出游戏"};
-        a.hudShow(a.hud("娱乐 · 先生请选").setAdapter(a.hudAdapter(items),(d,w)->handle(a,cmds[w])));
+        MainActivity.VItem[] items={
+            new MainActivity.VItem("MEDIA","暂停音乐","暂停系统媒体播放",null),
+            new MainActivity.VItem("MEDIA","继续播放","恢复系统媒体播放",null),
+            new MainActivity.VItem("MEDIA","下一首","切到下一首",null),
+            new MainActivity.VItem("MEDIA","上一首","切回上一首",null),
+            new MainActivity.VItem("MEDIA","音量大一点","调高媒体音量",null),
+            new MainActivity.VItem("MEDIA","音量小一点","调低媒体音量",null),
+            new MainActivity.VItem("PLAY","讲个笑话","来一段解闷",null),
+            new MainActivity.VItem("PLAY","讲个故事","讲一段小故事",null),
+            new MainActivity.VItem("PLAY","猜数字（1-100）","我报数，您猜大小",null),
+            new MainActivity.VItem("PLAY","成语接龙","按尾字接下一个成语",null),
+            new MainActivity.VItem("PLAY","石头剪刀布","一局定胜负",null),
+            new MainActivity.VItem("PLAY","掷骰子","随机 1-6",null),
+            new MainActivity.VItem("PLAY","抛硬币","正反随机",null),
+            new MainActivity.VItem("PLAY","抽签","随机抽一支签",null),
+            new MainActivity.VItem("PLAY","生成壁纸（选色系）","按色系生成粒子壁纸",null),
+            new MainActivity.VItem("PLAY","退出当前游戏","结束猜数字 / 成语接龙",null),
+        };
+        a.showVizorMenu("ENTERTAINMENT","娱乐",items,idx->handle(a,cmds[idx]));
     }
 
     static void clearGame(MainActivity a){

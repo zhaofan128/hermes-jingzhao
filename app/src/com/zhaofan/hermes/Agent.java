@@ -22,14 +22,22 @@ public class Agent {
 
     public static void menu(MainActivity a) {
         a.translateMode = a.sp.getBoolean("translateMode", a.translateMode);
-        String[] items = {"手机全控（无障碍）：" + (AgentService.instance != null ? "已开启" : "未开启"),
-            "看屏幕（屏幕理解）", "跨App任务示例",
-            "实时翻译耳机：" + (a.translateMode ? "开" : "关"), "健康播报",
-            "核心形态切换", "动态壁纸", "桌面小部件说明",
-            "播报简报（时间·地点·天气）",
-            "自动接话：" + (followEnabled(a) ? "开" : "关"),
-            "安静两小时（不主动开口）"};
-        a.hudShow(a.hud("智能体 · 全控").setAdapter(a.hudAdapter(items), (d, w) -> {
+        MainActivity.VItem[] items = {
+            new MainActivity.VItem("CONTROL","手机全控（无障碍）","开启后能看屏幕、点按滑动、跨 App 执行",
+                AgentService.instance != null ? "已开启" : "未开启"),
+            new MainActivity.VItem("CONTROL","看屏幕（屏幕理解）","读当前屏幕文字并解释",null),
+            new MainActivity.VItem("CONTROL","跨 App 任务示例","如「打开抖音点搜索」「打开微信点发现」",null),
+            new MainActivity.VItem("CONTROL","实时翻译耳机","说中文，英文念给您听","开/关：" + (a.translateMode ? "开" : "关")),
+            new MainActivity.VItem("CONTROL","健康播报","步数 · 心率 · 电量状态",null),
+            new MainActivity.VItem("DISPLAY","核心形态切换","莫比乌斯 / 立环 / 光环 / 无限 / 散开 / 聚能",null),
+            new MainActivity.VItem("DISPLAY","动态壁纸","把景兆核心设为动态壁纸",null),
+            new MainActivity.VItem("DISPLAY","桌面小部件说明","长按桌面添加景兆小部件",null),
+            new MainActivity.VItem("BRIEF","播报简报","时间 · 地点 · 真实天气 · 提醒",null),
+            new MainActivity.VItem("BRIEF","自动接话","回复后顺着接一句，沉默时轻轻开口",
+                followEnabled(a) ? "开" : "关"),
+            new MainActivity.VItem("BRIEF","安静两小时","两小时内不主动开口",null),
+        };
+        a.showVizorMenu("AGENT CONTROL", "智能体 · 全控", items, w -> {
             switch (w) {
                 case 0: guideAccessibility(a); break;
                 case 1: screenUnderstand(a); break;
@@ -53,7 +61,7 @@ public class Agent {
                 case 10: quietFor(a, 2 * 3600000L);
                     a.append("景兆", "好的，先生。接下来两小时我安安静静守着，不主动开口；您喊我，我立刻在。"); break;
             }
-        }));
+        });
     }
 
     static void guideAccessibility(MainActivity a) {
