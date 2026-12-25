@@ -191,7 +191,7 @@ public class Tts {
         }
         // 未配云：内置离线中文模型发声（预热常驻+流式回调）。
         if (a.sp.getBoolean("offlineTts", true) && OfflineTts.speak(a, clean, flush)) {
-            synchronized (LOCK) { lastChannel = "内置离线（Fanchen 中文男声·降调）"; }
+            synchronized (LOCK) { lastChannel = "内置离线（中文男声 · Piper/Fanchen）"; }
             lat(a, "TTS路由→离线入队", System.currentTimeMillis() - routeT0);
             return true;
         }
