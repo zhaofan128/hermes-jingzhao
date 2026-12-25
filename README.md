@@ -55,6 +55,7 @@ bash app/build.sh
 - 分组菜单 `showVizorMenu`：`01/02…` 编号 + 竖线 + 主标题/副标题 + 状态徽标（开/关、OBSIDIAN 等）+ `›`；按 CORE / TOOLS / VOICE / DISPLAY / SYSTEM 分组；点击自动关闭旧面板再执行。
 - 重写范围：主菜单（COMMAND DECK，19 项 5 组）、智能体全控（AGENT CONTROL，11 项 3 组）、娱乐（ENTERTAINMENT，16 项 2 组）、智能增强（INTELLIGENCE，5 项）、地图导航（NAVIGATION，4 项）、功能卡片墙（CARDS）、使用指南、API 说明、欢迎页、灵动岛时间轴。
 - 设置页（CONFIGURATION）改为 4 张分组卡片：MODEL（预设/地址/Key/模型）、VOICE（开关/试听/发音人/音调语速滑块/云音色/识别接口/诊断）、BEHAVIOR（主动关心/本地兜底/省电）、ABOUT（用量与版本），底部固定「取消 / 保存设置」。
+- 关于 MiniMax 的两条产品线：原套件只用它的**语音合成 Speech**（`speech-2.8-turbo`，`/v1/t2a_v2`）做 TTS 播报；其**文本大模型 M2 系列**（`MiniMax-M2.7` / `M3`，`/v1/chat/completions`，OpenAI 兼容）用于对话/智能体。MODEL 卡片已提供「一键填 MiniMax 大模型」预设，VOICE 卡片文案已明确标注「TTS 只负责播报，不是对话模型」。
 - 旧 `hudAdapter` 列表弹窗同步换为新行样式（编号 + 标题 + `›`），`hudBg` 弹窗背景同步为新玻璃面板；`staggerList` 等旧 UI 代码已移除。
 
 ## 功能精简（2.8）

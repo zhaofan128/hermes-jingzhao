@@ -1739,6 +1739,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             v->{ base.setText("https://developer.amd.com.cn/radeon/api/v1"); model.setText("DeepSeek-V4.1-Flash-1214"); });
         vizorActionRow(modelCard,"一键填 SenseNova","token.sensenova.cn/v1 · sensenova-6.9-flash",
             v->{ base.setText("https://token.sensenova.cn/v1"); model.setText("sensenova-6.9-flash"); });
+        vizorActionRow(modelCard,"一键填 MiniMax 大模型","api.minimaxi.com/v1 · MiniMax-M2.7（对话/智能体，可改 M3/M2.5）",
+            v->{ base.setText("https://api.minimaxi.com/v1"); model.setText("MiniMax-M2.7"); });
         vizorActionRow(modelCard,"API / 插件挂载说明","OpenAI 兼容接口与自建后端说明",v->apiInfo());
         vizorTip(modelCard,"Key 只存在手机本机，不上传。核心 UI 基于 VIZOR Hermes Suite（MIT）。");
         addVizorCard(lay,modelCard);
@@ -1774,8 +1776,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 Toast.makeText(this,"先生，发音人切换失败",Toast.LENGTH_SHORT).show(); } });
         vizorSlider(voiceCard,"音调（默认 0.9）",pitch);
         vizorSlider(voiceCard,"语速（默认 0.95）",rate);
-        vizorSub(voiceCard,"云音色 · MiniMax / OpenAI 兼容（可选）");
-        vizorActionRow(voiceCard,"一键填 MiniMax 语音","原作者同源：speech-2.8-turbo · male-qn-jingying",
+        vizorSub(voiceCard,"云音色 · MiniMax 语音合成 TTS（只负责播报，不是对话模型）");
+        vizorActionRow(voiceCard,"一键填 MiniMax 语音合成（TTS）","speech-2.8-turbo · male-qn-jingying · 原作者同源播报音色",
             v->{ ttsBase.setText("https://api.minimaxi.com/v1"); ttsModel.setText("speech-2.8-turbo"); });
         vizorField(voiceCard,"云语音地址",ttsBase,false);
         vizorField(voiceCard,"云语音 Key",ttsKey,true);
@@ -1859,7 +1861,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     }
     void apiInfo(){
         final Dialog[] dd=new Dialog[1];
-        dd[0]=showVizorSheet("API / PLUGIN","API / 插件挂载",vizorTextBody("景兆是开源壳：所有智能来自您挂载的 API。\n\n挂载方式：设置里填任意 OpenAI 兼容接口\nPOST {地址}/chat/completions\nHeader: Authorization: Bearer <key>\nBody: {model, messages:[system管家人格+记忆+历史]}\n\n插件思路：在您的后端做工具层（查天气/日程/智能家居），把后端地址填进来，景兆负责 HUD、语音、记忆与人格，后端负责能力扩展。本地设备指令不走 API，手机直接执行。"),
+        dd[0]=showVizorSheet("API / PLUGIN","API / 插件挂载",vizorTextBody("景兆是开源壳：所有智能来自您挂载的 API。\n\n挂载方式：设置里填任意 OpenAI 兼容接口\nPOST {地址}/chat/completions\nHeader: Authorization: Bearer <key>\nBody: {model, messages:[system管家人格+记忆+历史]}\n\n插件思路：在您的后端做工具层（查天气/日程/智能家居），把后端地址填进来，景兆负责 HUD、语音、记忆与人格，后端负责能力扩展。本地设备指令不走 API，手机直接执行。\n\n注意：MiniMax 有两条不同产品线——\n· 文本大模型（MiniMax-M2.7 / M3 等，POST /v1/chat/completions）：对话与智能体，填在「智能模型」；\n· 语音合成 Speech（speech-2.8-turbo，POST /v1/t2a_v2）：只把回复念出来，填在「语音 · 云音色」。\n同账号的 API Key 两条线通用。"),
             vizorFooterBtn("知道了",true,v->{ if(dd[0]!=null) dd[0].dismiss(); }),true);
     }
     void toggleHolo(){ holo=!holo;
