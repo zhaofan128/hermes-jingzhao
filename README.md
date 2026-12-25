@@ -36,6 +36,9 @@ bash app/build.sh
 - 真实 Java 源码接入 Gradle 源集（`app/src`、`app/res`、`app/assets`、`app/AndroidManifest.xml`）。
 - 核心默认色阶修正为 **OBSIDIAN**，接入 OBSIDIAN / PAPER / DIM 三档切换；无 WebGL 降级时仍响应色阶协议。
 - 目标套件 `OPERATION HERMES` 开机战术简报（`assets/boot.html`，透明覆盖层与核心共用单个 WebGL 上下文）、菜单「休眠时钟」接入核心 `dormant` 协议。
+- 双侧 8 组实时遥测仪表台（01 CORE MATRIX / 02 NEURAL WAVEFORM / 03 QUANTUM HELIX / 04 SUBSYSTEM / 05 ATTITUDE / 06 ALLOCATION / 07 UPLINK NODE / 08 KERNEL LOG）、任务灵动岛（状态/10 秒琥珀超时预警/时间轴）、回复系绳、划词探针、长按核心唤出的径向轮盘、休眠时钟。
+- 大模型 `tool_calls` 解析与白名单本机工具执行，聊天区显示竖向工具语义链并回传结果继续生成。
+- 导航 `nav.html` 流畅度优化：标签刷新由 260–650ms 改为与手势同帧（拖动 60fps）、`translate3d` GPU 合成层、轻量描边替代 8 层阴影、预排序标签布局与缓存 DOM 写入、放宽自适应降级避免重建闪烁。
 - 修复流式对话线程可见性、HTTP 连接/Reader 泄漏，补齐流式 `usage.total_tokens` 统计，修复 `app/build.sh` 个人路径硬编码。
 
 ## 智能体接入

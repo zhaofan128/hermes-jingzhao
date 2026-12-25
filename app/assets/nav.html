@@ -77,10 +77,11 @@
     z-index:25;max-width:90vw;background:rgba(20,4,5,.94);border:1px solid rgba(255,106,82,.7);
     color:#FFE9E4;border-radius:18px;font-size:13px;padding:8px 14px;display:none;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-  .plbl{position:fixed;left:0;top:0;z-index:11;pointer-events:none;transform:translate(-50%,-50%);
+  .plbl{position:fixed;left:0;top:0;z-index:11;pointer-events:none;transform:translate3d(0,0,0) translate(-50%,-50%);
+    will-change:transform;contain:layout style paint;backface-visibility:hidden;
     color:#FFF3EC;font-size:14px;font-weight:700;letter-spacing:.6px;white-space:nowrap;display:none;
     padding:2px 8px;border-radius:10px;background:rgba(12,2,3,.62);border:1px solid rgba(255,120,90,.35);
-    text-shadow:2px 0 0 #200404,-2px 0 0 #200404,0 2px 0 #200404,0 -2px 0 #200404,1px 1px 0 #200404,-1px -1px 0 #200404,0 0 4px rgba(180,20,25,.55)}
+    -webkit-text-stroke:1.6px #200404;paint-order:stroke fill;text-shadow:0 1px 3px rgba(0,0,0,.65)}
   .plbl .ic{color:#FFD27A;margin-right:4px;font-weight:800}
   .plbl.road{color:#FFD9C9;font-size:13px;font-weight:700;background:rgba(12,2,3,.45);border:none;padding:1px 6px}
   .plbl.area{color:#BDEBFF;font-size:19px;font-weight:800;letter-spacing:2px;background:rgba(4,10,18,.55);border-color:rgba(140,230,255,.4)}
@@ -119,7 +120,8 @@
   body.sun .plbl{background:rgba(8,1,2,.88);color:#fff;font-size:15px}
   body.sun .plbl.road{font-size:14px;background:rgba(8,1,2,.8)}
   @media (max-height:500px){#trafficNote{display:none}}
-  .lbl{position:fixed;left:0;top:0;z-index:12;pointer-events:none;transform:translate(-50%,-140%);
+  .lbl{position:fixed;left:0;top:0;z-index:12;pointer-events:none;transform:translate3d(0,0,0) translate(-50%,-140%);
+    will-change:transform;contain:layout style paint;backface-visibility:hidden;
     background:rgba(20,4,5,.88);border:1px solid rgba(255,210,122,.7);color:#FFD27A;border-radius:12px;
     font-size:11px;padding:3px 9px;white-space:nowrap;max-width:46vw;overflow:hidden;text-overflow:ellipsis;
     display:none}
@@ -365,7 +367,7 @@ function groundAt(sx,sy){
    cap for the next rebuild and label refresh rate, with
    hysteresis so it does not flap. */
 var NAVPERF={tier:0,ema:33,slow:0,fast:0,coolUntil:0,maxPts:320000,
-  dprCap:[1.5,1.25,1.0],pts:[320000,240000,160000],labelMs:[260,420,650]};
+  dprCap:[1.5,1.25,1.0],pts:[320000,240000,160000],labelMs:[16,24,40]};
 /* ---------- WebGL 粒子 ---------- */
 var canvas=$("gl"),gl=null,prog=null,locs={};
 var clouds={};   // name -> {buf,count,pulse}
@@ -883,18 +885,32 @@ function labelPrio(l){
   if(l.t==="poi")return 3;
   return 5;
 }
+/* 标签按静态优先级预排序一次，拖动时不再每帧分配数组/排序；DOM 变换走 GPU 合成层并缓存写入 */
+var labelOrder=null;
+function ensureLabelOrder(){
+  if(labelOrder&&labelOrder._n===mapLabels.length)return;
+  labelOrder=mapLabels.map(function(l,i){
+    var p=labelPrio(l);
+    if(/motorway|trunk|primary/.test(l.cls||""))p=2;
+    return {l:l,p:p,i:i,major:/motorway|trunk|primary/.test(l.cls||""),
+      mid:/secondary|tertiary/.test(l.cls||""),area:(l.tier||3)};
+  });
+  labelOrder.sort(function(a,b){return a.p-b.p||a.i-b.i});
+  labelOrder._n=mapLabels.length;
+}
 function updateLabels(){
   if(!labelEls.length)buildLabelEls();
-  var c=centerLatLon(),maxD=cam.dist*1.2,maxD2=maxD*maxD,kxx=kx();
-  var cand=[];
-  for(var i=0;i<mapLabels.length;i++){var l=mapLabels[i];
-    if(!labelTierOK(l))continue;
-    var dx=(l.lon-c.lon)*kxx,dz=(l.lat-c.lat)*KY,d2=dx*dx+dz*dz;
-    if(d2<maxD2)cand.push({l:l,d:d2,p:labelPrio(l)});}
-  cand.sort(function(a,b){return a.p-b.p||a.d-b.d});
+  ensureLabelOrder();
+  var c=centerLatLon(),maxD=cam.dist*1.2,maxD2=maxD*maxD,kxx=kx(),d=cam.dist;
   var placed=[],used=0;
-  for(var k=0;k<cand.length&&used<labelEls.length;k++){
-    var l=cand[k].l;
+  for(var k=0;k<labelOrder.length&&used<labelEls.length;k++){
+    var it=labelOrder[k],l=it.l;
+    /* 与 labelTierOK 等价，但避免每帧跑正则 */
+    if(l.t==="area"?(!(it.area<=1||d<5200&&(it.area<=2||d<2600))):
+       l.t==="road"?(it.major?d>=6500:(it.mid?d>=3000:d>=1500)):
+       l.t==="building"?d>=1900:d>=2800)continue;
+    var dx=(l.lon-c.lon)*kxx,dz=(l.lat-c.lat)*KY,d2=dx*dx+dz*dz;
+    if(d2>maxD2)continue;
     var h=l.t==="building"?30:(l.t==="area"?36:10);
     var p=project(l.lat,l.lon,h);
     if(!p||p.x<44||p.x>viewW-44||p.y<138||p.y>viewH-118)continue;
@@ -905,11 +921,11 @@ function updateLabels(){
     if(clash)continue;
     placed.push({x:p.x,y:p.y,w:w,h:hh});
     var el=labelEls[used++];
-    var cls="plbl "+l.t+(l.t==="area"?" t"+(l.tier||3):"");
+    var cls="plbl "+l.t+(l.t==="area"?" t"+it.area:"");
     if(el.className!==cls)el.className=cls;
     var html=(l.i&&l.t!=="road"?'<span class="ic">'+esc(l.i)+"</span>":"")+esc(l.n);
     if(el._h!==html){el._h=html;el.innerHTML=html} /* 内容没变不重排 DOM */
-    el.style.display="block";
+    if(el._disp!==1){el._disp=1;el.style.display="block"}
     var rot=0;
     if(l.t==="road"&&l.lat2!=null){
       var p2=project(l.lat2,l.lon2,10);
@@ -917,9 +933,11 @@ function updateLabels(){
         if(rot>90)rot-=180;if(rot<-90)rot+=180;
         rot=Math.max(-38,Math.min(38,rot));}
     }
-    el.style.transform="translate("+p.x.toFixed(1)+"px,"+p.y.toFixed(1)+"px) translate(-50%,-50%) rotate("+rot.toFixed(1)+"deg)";
+    var tr="translate3d("+p.x.toFixed(1)+"px,"+p.y.toFixed(1)+"px,0) translate(-50%,-50%) rotate("+rot.toFixed(1)+"deg)";
+    if(el._tr!==tr){el._tr=tr;el.style.transform=tr}
   }
-  for(var u=used;u<labelEls.length;u++)labelEls[u].style.display="none";
+  for(var u=used;u<labelEls.length;u++){var e=labelEls[u];
+    if(e._disp!==0){e._disp=0;e.style.display="none"}}
 }
 /* ---------- 内置粒子数据 assets/mapdata.json ----------
    格式: {"center":[lat,lon],"radius":覆盖半径米(可选),
@@ -1275,12 +1293,14 @@ function resize(){
 }
 window.addEventListener("resize",resize);
 function placeLabel(el,lat,lon,h,text){
-  if(lat==null){el.style.display="none";return}
+  if(lat==null){if(el._disp!==0){el._disp=0;el.style.display="none"}return}
   var p=project(lat,lon,h);
-  if(!p||p.x<-80||p.x>viewW+80||p.y<-40||p.y>viewH+40){el.style.display="none";return}
+  if(!p||p.x<-80||p.x>viewW+80||p.y<-40||p.y>viewH+40){
+    if(el._disp!==0){el._disp=0;el.style.display="none"}return}
   if(text!=null&&el.textContent!==text)el.textContent=text;
-  el.style.display="block";
-  el.style.transform="translate("+p.x.toFixed(1)+"px,"+p.y.toFixed(1)+"px) translate(-50%,-140%)";
+  if(el._disp!==1){el._disp=1;el.style.display="block"}
+  var tr="translate3d("+p.x.toFixed(1)+"px,"+p.y.toFixed(1)+"px,0) translate(-50%,-140%)";
+  if(el._tr!==tr){el._tr=tr;el.style.transform=tr}
 }
 /* 光线: 自动(原生光感 lux 优先, 无光感按时段) / 日光 / 夜间 三档循环, 手动可覆盖自动误判
    (手机放支架被遮、隧道、阴天)。旧默认粒子亮度 32% 白天根本看不清, 新默认 72%。 */
@@ -1347,9 +1367,9 @@ function navPerfStep(frameMs,t){
   if(frameMs<=0||frameMs>300)return;
   NAVPERF.ema+=(frameMs-NAVPERF.ema)*0.07;
   if(t<NAVPERF.coolUntil){NAVPERF.slow=0;return}
-  if(NAVPERF.ema>46){NAVPERF.fast=0;
-    if(++NAVPERF.slow>=24&&NAVPERF.tier<2){NAVPERF.tier++;NAVPERF.slow=0;
-      NAVPERF.coolUntil=t+2500;NAVPERF.ema=33;NAVPERF.maxPts=NAVPERF.pts[NAVPERF.tier];resize()}}
+  if(NAVPERF.ema>52){NAVPERF.fast=0;
+    if(++NAVPERF.slow>=36&&NAVPERF.tier<2){NAVPERF.tier++;NAVPERF.slow=0;
+      NAVPERF.coolUntil=t+3500;NAVPERF.ema=33;NAVPERF.maxPts=NAVPERF.pts[NAVPERF.tier]}}
   else if(NAVPERF.ema<34){NAVPERF.slow=0;
     if(++NAVPERF.fast>=1800&&NAVPERF.tier>0){NAVPERF.tier--;NAVPERF.fast=0;
       NAVPERF.coolUntil=t+4000;NAVPERF.maxPts=NAVPERF.pts[NAVPERF.tier];resize()}}
@@ -1361,7 +1381,8 @@ function frame(t){
   /* 省电: 粒子地图 30fps 足够顺; 静止浏览降到 ~15fps, 不为脉冲动画满帧烧 GPU。
      用 deadline 累加器对齐节拍, 不再 lastFrameAt=t 漂移出 50ms 的顿挫间隔。 */
   var moving=navigating||follow||inertiaOn||zoomAnim||dragging||pinchPrev||Date.now()-lastInteractAt<4000;
-  var interval=moving?1000/30:1000/15;
+  var interactive=dragging||inertiaOn||pinchPrev||zoomAnim;
+  var interval=interactive?1000/60:(moving?1000/45:1000/20);
   if(t<paceDeadline)return;
   paceDeadline=Math.max(t,paceDeadline+interval);
   if(lastFrameAt&&moving)navPerfStep(t-lastFrameAt,t);
@@ -1451,6 +1472,8 @@ function panBy(dx,dy){
   }
   manualCamUntil=Date.now()+15000; /* 手动拖过, 航向朝上/速度缩放先别抢 */
   scheduleLoad(false,true);
+  var nowL=Date.now();
+  if(nowL-(panBy._ls||0)>16){panBy._ls=nowL;updateLabels()} /* 标签与手指同帧，消除文字滞后 */
 }
 function zoomAt(sx,sy,factor){ /* 以手指/光标下的地面点为锚缩放, 那一点不漂移 */
   var before=follow?null:groundAt(sx,sy); /* 跟随时只改距离, 中心仍锁定位点 */
@@ -1464,6 +1487,8 @@ function zoomAt(sx,sy,factor){ /* 以手指/光标下的地面点为锚缩放, �
   }
   manualCamUntil=Date.now()+20000;lastInteractAt=Date.now();
   scheduleLoad(false,true);
+  var nowL=Date.now();
+  if(nowL-(zoomAt._ls||0)>16){zoomAt._ls=nowL;updateLabels()}
 }
 function stepGestureAnim(t){ /* frame() 每帧调用: 惯性滑行 + 双击放大动画 */
   var dt=Math.min(50,Math.max(1,t-(stepGestureAnim._t||t)));

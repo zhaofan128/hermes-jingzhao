@@ -35,6 +35,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     static final String[] GRADE_NAMES={"OBSIDIAN","PAPER","DIM"};
     int gradeIdx=0; View hudLine;
     FrameLayout dormantView; TextView dormantClock;
+    TelemetryDeck telemetryDeck; boolean deckOn=true; float lastSpeechLevel=0;
+    TextView islandView; ArrayList<String> islandEvents=new ArrayList<>(); long taskStartAt=0;
+    VizorTetherView tetherView; RadialWheelView radialView;
     android.hardware.SensorManager sensorMgr; android.hardware.Sensor lightSensor; long lastLuxAt=0; float luxSmooth=-1;
     Button sendBtn,stopBtn;
     // Lane3 VIZOR 字体界面: Orbitron 窄体大写字距(Latin 标签) + NotoSansSC(中文正文), 只加载一次缓存
@@ -141,7 +144,214 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 wp.setAlpha(120+(int)(135*Math.max(lv[i],center*0.35f)));
                 bar.set(i*w+1,mid-bh/2,(i+1)*w-1,mid+bh/2); cv.drawRoundRect(bar,w/2,w/2,wp); }
             wp.setAlpha(255); } }
+    /** 目标套件双侧 8 组遥测仪表台（01-08），全 passThrough 不吃触摸，按核心状态呼吸 */
+    class TelemetryDeck extends View {
+        final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final ArrayList<String> logs=new ArrayList<>();
+        final float[] measured=new float[1];
+        long lastFrame=0;
+        TelemetryDeck(){ super(MainActivity.this); passThrough(this); setElevation(dp(4));
+            logs.add("CORE LINK ESTABLISHED"); logs.add("VIZOR OPTICAL OS 2.8"); }
+        void log(String s){ if(s==null||s.trim().isEmpty())return;
+            logs.add(0,s.trim().toUpperCase().replaceAll("\\s+"," "));
+            while(logs.size()>8)logs.remove(logs.size()-1); invalidate(); }
+        @Override protected void onDraw(Canvas cv){
+            super.onDraw(cv);
+            if(!deckOn||holo) return;
+            int W=getWidth(),H=getHeight();
+            float colW=Math.min(dp(96),W*0.225f), gap=dp(8);
+            float top=dp(104), bot=H-dp(208);
+            if(W<dp(360)||bot-top<dp(240))return;
+            long t=System.currentTimeMillis();
+            int a=(int)(255*("thinking".equals(coreStateName)||"speaking".equals(coreStateName)?0.92f:0.64f));
+            drawColumn(cv,gap,top,colW,bot,a,0,t);
+            drawColumn(cv,W-gap-colW,top,colW,bot,a,1,t);
+            if(t-lastFrame>90){ lastFrame=t; h.postDelayed(this::invalidate,90); }
+        }
+        void drawColumn(Canvas cv,float x,float top,float w,float bot,int a,int side,long t){
+            p.setStyle(Paint.Style.FILL); p.setAlpha(255);
+            p.setColor(Color.argb((int)(a*0.34f),12,2,3)); cv.drawRect(x,top,x+w,bot,p);
+            p.setStrokeWidth(Math.max(1,dp(1.5f))); p.setColor(Color.argb(a,255,59,42));
+            cv.drawLine(side==0?x:x+w,top,side==0?x:x+w,bot,p);
+            float phase=((t/7500f)+(side==1?0.5f:0f))%1f, sy=top+phase*(bot-top);
+            p.setShader(new LinearGradient(0,sy-dp(28),0,sy,Color.TRANSPARENT,
+                Color.argb((int)(a*0.24f),224,74,58),Shader.TileMode.CLAMP));
+            cv.drawRect(x,sy-dp(28),x+w,sy,p); p.setShader(null);
+            float ph=(bot-top)/4f;
+            for(int i=0;i<4;i++){
+                float py=top+i*ph;
+                p.setTextSize(dp(7.5f)); p.setColor(Color.argb(a,255,106,77));
+                cv.drawText(String.format(Locale.US,"%02d",side*4+i+1),x+dp(8),py+dp(14),p);
+                p.setStrokeWidth(Math.max(1,dp(1.5f))); p.setColor(Color.argb(a,255,59,42));
+                cv.drawLine(x+dp(8),py+dp(18),x+dp(36),py+dp(18),p);
+                drawPanel(cv,side*4+i+1,x+dp(6),py+dp(22),w-dp(12),ph-dp(26),a,t);
+                if(i>0){ p.setStrokeWidth(dp(0.5f)); p.setColor(Color.argb((int)(a*0.22f),255,110,80));
+                    cv.drawLine(x+dp(6),py,x+w-dp(6),py,p); }
+            }
+        }
+        void drawPanel(Canvas cv,int idx,float x,float y,float w,float h,int a,long t){
+            p.setTextSize(dp(7f)); p.setColor(Color.argb((int)(a*0.86f),255,179,166));
+            if(idx==1){ /* 01 CORE MATRIX */
+                float cell=Math.min(w/8f,h/8f), amp="thinking".equals(coreStateName)?1f:0.42f;
+                for(int r=0;r<8;r++)for(int c=0;c<8;c++){
+                    float v=(float)((Math.sin(t/420.0+r*0.9+c*1.3)+Math.cos(t/730.0+c*1.7-r*0.6))*0.25+0.5)*amp;
+                    p.setColor(Color.argb((int)(a*(0.16f+0.8f*v)),255,59+((int)(v*60)),42));
+                    cv.drawRect(x+c*cell+1,y+r*cell+1,x+(c+1)*cell-1,y+(r+1)*cell-1,p); }
+            }else if(idx==2){ /* 02 NEURAL WAVEFORM */
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(1,dp(1.2f)));
+                p.setColor(Color.argb(a,255,90,60)); float amp=Math.max(0.18f,lastSpeechLevel);
+                cv.drawLine(x,y+h/2,x+w,y+h/2,p);
+                for(int s=1;s<28;s++){
+                    float x1=x+w*(s-1)/27f,x2=x+w*s/27f;
+                    float v1=(float)(Math.sin(s*0.75+t/180.0)*Math.cos(s*0.21+t/540.0)*h*0.42f*amp);
+                    float v2=(float)(Math.sin((s+1)*0.75+t/180.0)*Math.cos((s+1)*0.21+t/540.0)*h*0.42f*amp);
+                    cv.drawLine(x1,y+h/2+v1,x2,y+h/2+v2,p); }
+                p.setStyle(Paint.Style.FILL);
+            }else if(idx==3){ /* 03 QUANTUM HELIX */
+                for(int s=0;s<26;s++){
+                    float ph=s*0.42f+t/620.0f, xx=x+w*(0.1f+0.8f*s/25f);
+                    float a1=(float)Math.sin(ph)*h*0.38f,a2=(float)Math.sin(ph+Math.PI)*h*0.38f;
+                    p.setColor(Color.argb((int)(a*0.9f),255,106,77));
+                    cv.drawCircle(xx,y+h/2+a1,dp(1.6f),p);
+                    p.setColor(Color.argb((int)(a*0.55f),255,210,122));
+                    cv.drawCircle(xx,y+h/2+a2,dp(1.2f),p); }
+            }else if(idx==4){ /* 04 SUBSYSTEM */
+                int pct=batteryPct();
+                String[] row={"CPU "+Runtime.getRuntime().availableProcessors()+"C",
+                    "MEM "+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576+"M",
+                    pct>=0?"BATT "+pct+"%":"BATT --", cityEn()};
+                for(int r=0;r<row.length;r++) cv.drawText(row[r],x,y+dp(9)+r*dp(11),p);
+            }else if(idx==5){ /* 05 ATTITUDE */
+                float cx=x+w/2,cy=y+h/2,r=Math.min(w,h)*0.36f;
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(1,dp(1.2f)));
+                p.setColor(Color.argb((int)(a*0.55f),255,110,80)); cv.drawCircle(cx,cy,r,p);
+                p.setColor(Color.argb(a,255,90,60));
+                float ang=(float)(t/2400.0)%(float)(Math.PI*2);
+                cv.drawLine(cx,cy,cx+(float)Math.cos(ang)*r,cy+(float)Math.sin(ang)*r,p);
+                p.setStyle(Paint.Style.FILL); p.setColor(Color.argb(a,255,210,122));
+                cv.drawCircle(cx,cy,dp(2),p);
+            }else if(idx==6){ /* 06 ALLOCATION */
+                int pct=batteryPct(); float mem=1f-(float)Runtime.getRuntime().freeMemory()/Math.max(1,Runtime.getRuntime().totalMemory());
+                float[] vals={0.28f+0.35f*lastSpeechLevel,mem,pct>=0?pct/100f:0.5f};
+                String[] lab={"CPU","MEM","PWR"};
+                for(int r=0;r<3;r++){
+                    float ry=y+dp(4)+r*dp(13);
+                    p.setColor(Color.argb((int)(a*0.8f),255,179,166)); cv.drawText(lab[r],x,ry+dp(7),p);
+                    cv.drawRect(x+dp(24),ry,x+w,ry+dp(5),p);
+                    p.setColor(Color.argb(a,255,59,42));
+                    cv.drawRect(x+dp(24),ry,x+dp(24)+(w-dp(24))*vals[r],ry+dp(5),p); }
+            }else if(idx==7){ /* 07 UPLINK NODE */
+                String[] row={"NODE "+(sp.getString("base","").contains("amd")?"AMD":"LINK"),
+                    "RTT "+(lastApiMs>=0?lastApiMs+"ms":"--"),
+                    "TOK "+sp.getLong("tokens",0), "SSE "+(sp.getBoolean("localMode",false)?"LOCAL":"ON")};
+                for(int r=0;r<row.length;r++) cv.drawText(row[r],x,y+dp(9)+r*dp(11),p);
+            }else{ /* 08 KERNEL LOG */
+                for(int r=0;r<Math.min(6,logs.size());r++){
+                    String s=logs.get(r);
+                    p.setColor(Color.argb((int)(a*(r==0?1f:0.65f)),r==0?255:255,r==0?106:179,r==0?77:166));
+                    int cut=p.breakText(s,true,w,measured);
+                    String show=cut>=s.length()?s:s.substring(0,Math.max(1,cut-1));
+                    cv.drawText(show,x,y+dp(8)+r*dp(10),p); }
+            }
+        }
+    }
+    /** 回复系绳 TETHER：核心锚点到聊天区顶部的三次贝塞尔 + 脉冲彗星（core-spec 4.6） */
+    class VizorTetherView extends View {
+        final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG); final Path path=new Path();
+        float alpha=0;
+        VizorTetherView(){ super(MainActivity.this); passThrough(this); setElevation(dp(3)); }
+        @Override protected void onDraw(Canvas cv){
+            super.onDraw(cv);
+            boolean active=("thinking".equals(coreStateName)||"speaking".equals(coreStateName))&&deckOn&&!holo;
+            long t=System.currentTimeMillis();
+            alpha+=(active?1f:0f-alpha)*0.16f;
+            if(alpha<0.02f)return;
+            int W=getWidth(),H=getHeight();
+            if(bottomPanel==null){ h.postDelayed(this::invalidate,60); return; }
+            int[] loc=new int[2]; bottomPanel.getLocationOnScreen(loc);
+            float sx=W*0.5f, sy=H*0.36f, ex=W*0.5f, ey=Math.max(sy+40,loc[1]-dp(8));
+            float L=Math.abs(ey-sy), drift=(float)Math.sin(t/700.0)*7;
+            float k1=Math.min(L*0.38f,160), k2=Math.min(L*0.30f,130);
+            float c1x=sx+k1+drift, c1y=sy+k1*0.35f, c2x=ex-k2-drift, c2y=ey-k2*0.72f;
+            path.reset(); path.moveTo(sx,sy);
+            for(int i=1;i<=40;i++){ float u=i/40f, v=1-u;
+                path.lineTo(v*v*v*sx+3*v*v*u*c1x+3*v*u*u*c2x+u*u*u*ex,
+                            v*v*v*sy+3*v*v*u*c1y+3*v*u*u*c2y+u*u*u*ey); }
+            p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND);
+            int[][] layers={{7,255,40,30,10},{3,255,46,31,24},{1,255,120,80,90}};
+            for(int[] l:layers){ p.setStrokeWidth(dp(l[0])*0.35f);
+                p.setColor(Color.argb((int)(alpha*l[4]),l[1],l[2],l[3])); cv.drawPath(path,p); }
+            float u=((t/1100f)%1f), v=1-u;
+            float px=v*v*v*sx+3*v*v*u*c1x+3*v*u*u*c2x+u*u*u*ex;
+            float py=v*v*v*sy+3*v*v*u*c1y+3*v*u*u*c2y+u*u*u*ey;
+            p.setStyle(Paint.Style.FILL); p.setColor(Color.argb((int)(alpha*230),255,160,110));
+            cv.drawCircle(px,py,dp(2.4f),p);
+            cv.drawCircle(sx,sy,dp(1.8f),p); cv.drawCircle(ex,ey,dp(2f),p);
+            p.setAlpha(255);
+            h.postDelayed(this::invalidate,50);
+        }
+    }
+    /** 径向轮盘：长按核心唤出六向快捷操作，单手可达 */
+    class RadialWheelView extends View {
+        final String[] labels={"语音","菜单","色阶","导航","音乐","休眠"};
+        final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        float cx,cy,r;
+        RadialWheelView(){ super(MainActivity.this); setBackgroundColor(0xCC0A0101); setElevation(dp(30)); }
+        void center(float x,float y){ cx=x; cy=y; }
+        @Override protected void onDraw(Canvas cv){
+            super.onDraw(cv);
+            r=Math.min(Math.min(cx,getWidth()-cx),Math.min(cy,getHeight()-cy))*0.78f;
+            r=Math.min(r,dp(132));
+            float inner=r*0.34f;
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(1,dp(1.2f)));
+            p.setColor(0x66FF3B2A); cv.drawCircle(cx,cy,r,p); cv.drawCircle(cx,cy,inner,p);
+            p.setStyle(Paint.Style.FILL);
+            for(int i=0;i<6;i++){
+                double a0=Math.toRadians(i*60-90+4), a1=Math.toRadians((i+1)*60-90-4);
+                p.setStyle(Paint.Style.FILL); p.setColor(0x33FF3B2A);
+                cv.drawArc(cx-r,cy-r,cx+r,cy+r,(float)Math.toDegrees(a0),(float)Math.toDegrees(a1-a0),true,p);
+                p.setColor(0xCCFF6A4D);
+                double am=(a0+a1)/2;
+                p.setTextSize(dp(11f)); p.setTextAlign(Paint.Align.CENTER);
+                String s=labels[i];
+                cv.drawText(s,(float)(cx+Math.cos(am)*(inner+r)/2),
+                    (float)(cy+Math.sin(am)*(inner+r)/2)+dp(4),p);
+            }
+            p.setStyle(Paint.Style.FILL); p.setColor(0xEE0A0101); cv.drawCircle(cx,cy,inner,p);
+            p.setStyle(Paint.Style.STROKE); p.setColor(0x66FF3B2A); cv.drawCircle(cx,cy,inner,p);
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFFFFEFE8); p.setTextSize(dp(10f)); p.setTextAlign(Paint.Align.CENTER);
+            cv.drawText("景兆",cx,cy+dp(4),p);
+        }
+        @Override public boolean onTouchEvent(MotionEvent e){
+            if(e.getAction()==MotionEvent.ACTION_UP){
+                float dx=e.getX()-cx,dy=e.getY()-cy,d=(float)Math.hypot(dx,dy);
+                int idx=(int)(((Math.toDegrees(Math.atan2(dy,dx))+360+30)%360)/60)%6;
+                hideRadial();
+                if(d>=r*0.34f&&d<=r*1.12f) runRadial(idx);
+                return true;
+            }
+            return true;
+        }
+    }
+    void showRadial(float x,float y){
+        if(radialView==null||rootView==null) return;
+        radialView.center(x,y); radialView.invalidate();
+        rootView.addView(radialView,new FrameLayout.LayoutParams(-1,-1));
+    }
+    void hideRadial(){ if(radialView!=null){ ViewGroup gp=(ViewGroup)radialView.getParent();
+        if(gp!=null) gp.removeView(radialView); } }
+    void runRadial(int idx){
+        switch(idx){
+            case 0: interruptAll(); Voice.listen(this); break;
+            case 1: menu(); break;
+            case 2: gradeIdx=(gradeIdx+1)%3; sp.edit().putInt("gradeIdx",gradeIdx).apply(); applyGrade(true); break;
+            case 3: openNavTransition(()->Nav.menu(this),false); break;
+            case 4: Music.menu(this); break;
+            case 5: toggleDormant(); break;
+        }
+    }
     int dp(int v){ return (int)(v*getResources().getDisplayMetrics().density+0.5f); }
+    float dp(float v){ return v*getResources().getDisplayMetrics().density; }
     TextView tv(String s,int size,int col){ TextView v=new TextView(this); v.setText(s); v.setTextSize(size); v.setTextColor(col);
         v.setIncludeFontPadding(false); notoText(v,false,0.01f); return v; }
     // 红色赛博粒子统一色板（HUD_CYAN 为历史名，实际是景兆红，勿改名：其他 lane 在用）
@@ -362,6 +572,23 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         bottom.addView(subtitleView);
         scroll=new ScrollView(this); chat=tv("",15,HUD_SUB); chat.setLineSpacing(dp(3),1.32f);
         chat.setTextIsSelectable(true); chat.setPadding(dp(2),dp(2),dp(2),dp(2));
+        /* 划词探针：选中回复文字后直接解释 / 翻译 / 追问 / 朗读 */
+        chat.setCustomSelectionActionModeCallback(new ActionMode.Callback(){
+            public boolean onCreateActionMode(ActionMode m,Menu mn){
+                mn.add(0,901,0,"景兆探针 · 解释"); mn.add(0,902,0,"景兆探针 · 翻译");
+                mn.add(0,903,0,"景兆探针 · 追问"); mn.add(0,904,0,"景兆探针 · 朗读"); return true; }
+            public boolean onPrepareActionMode(ActionMode m,Menu mn){ return false; }
+            public boolean onActionItemClicked(ActionMode m,MenuItem it){
+                int s=chat.getSelectionStart(),e=chat.getSelectionEnd();
+                if(s>=0&&e>s){ String sel=chat.getText().subSequence(s,e).toString().trim();
+                    if(!sel.isEmpty()){ int id=it.getItemId();
+                        if(id==901) ask("解释："+sel);
+                        else if(id==902) ask("翻译："+sel);
+                        else if(id==903) ask("关于「"+sel+"」，请展开说说");
+                        else speak(sel); } }
+                m.finish(); return true; }
+            public void onDestroyActionMode(ActionMode m){}
+        });
         chat.setText("",TextView.BufferType.EDITABLE); chat.setGravity(Gravity.TOP);
         scroll.setFillViewport(true); // 输出框固定高(dp66/横屏dp46)内部滚动, 内容增减不改变框高
         scroll.setVerticalFadingEdgeEnabled(true); scroll.setOverScrollMode(View.OVER_SCROLL_NEVER); scroll.setVerticalScrollBarEnabled(false); scroll.setHorizontalScrollBarEnabled(false);
@@ -404,6 +631,19 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             menuBtn.setScaleX(0f); menuBtn.setScaleY(0f);
             menuBtn.animate().scaleX(1f).scaleY(1f).setStartDelay(320).setDuration(360)
                 .setInterpolator(new android.view.animation.OvershootInterpolator(2.4f)).start(); }
+        telemetryDeck=new TelemetryDeck();
+        root.addView(telemetryDeck,new FrameLayout.LayoutParams(-1,-1));
+        tetherView=new VizorTetherView();
+        root.addView(tetherView,new FrameLayout.LayoutParams(-1,-1));
+        radialView=new RadialWheelView();
+        islandView=tv("◌ TASK · IDLE",9,0xFFFFB3A7); hudLabel(islandView,0.18f);
+        islandView.setGravity(Gravity.CENTER);
+        GradientDrawable ib=new GradientDrawable(); ib.setColor(0xCC170404); ib.setCornerRadius(dp(16));
+        ib.setStroke(Math.max(1,dp(1)),0x77FF3B2A); islandView.setBackground(ib);
+        islandView.setPadding(dp(14),dp(7),dp(14),dp(7));
+        islandView.setOnClickListener(v->showIslandTimeline());
+        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        ip.topMargin=dp(62); root.addView(islandView,ip);
         // 暗光压暗层: 不拦截触摸, 只把整屏光感压下来(夜间不刺眼); 强光时 alpha=0
         dimOverlay=new View(this); dimOverlay.setBackgroundColor(0xFF000000); dimOverlay.setAlpha(0f);
         passThrough(dimOverlay); dimOverlay.setElevation(dp(20)); // 只压暗视觉, 触摸穿透到核心/底栏
@@ -434,8 +674,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             int safeB=(int)((Hpx-panelH)/den), safeR=(int)(Wpx/den);
             if(!land&&menuBtn!=null&&panelH>0){ FrameLayout.LayoutParams mp=(FrameLayout.LayoutParams)menuBtn.getLayoutParams();
                 mp.bottomMargin=panelH+dp(16); menuBtn.setLayoutParams(mp); }
+            int flankPx=(deckOn&&!land)?Math.round(Math.min(96,safeR*0.225f)+16):0;
             corePost("{type:'vizor-silk',hud:"+(land?"true":"false")+",oy:"+oyCss+",ox:"+(land?-80:0)
-                +",safe:[0,0,"+safeR+","+safeB+"],snap:false}");
+                +",safe:["+flankPx+",0,"+(safeR-flankPx)+","+safeB+"],snap:false}");
         }catch(Exception ignored){} });
     }
     public void onConfigurationChanged(Configuration c){ super.onConfigurationChanged(c); applyLayout(); }
@@ -450,6 +691,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if(telemetryView!=null) telemetryView.setTextColor(paper?0x995A2A22:HUD_DIM);
         if(vMarkView!=null) vMarkView.setTextColor(paper?0xFF2A0706:0xFFFFEFE8);
         if(hudLine!=null) hudLine.setBackgroundColor(paper?0x668E0A18:(dim?0x447A6A66:0x66FF3B2A));
+        if(telemetryDeck!=null) telemetryDeck.log("GRADE "+GRADE_NAMES[gradeIdx]);
         if(announce) append("景兆","色阶已切到 "+GRADE_NAMES[gradeIdx]+"，先生。");
     }
     /** 目标套件休眠时钟：核心走 dormant 协议 + Orbitron 建筑数字时钟，轻触唤醒 */
@@ -480,17 +722,40 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         dormantClock.setText(new SimpleDateFormat("HH:mm",Locale.CHINA).format(new Date()));
         h.postDelayed(this::dormantTick,1000);
     }
+    /** 任务灵动岛：双环扫描语义 + 10 秒琥珀超时预警 + 点击展开时间轴 */
+    void updateIsland(String st){
+        if(islandView==null) return;
+        String label="idle".equals(st)?"IDLE":"thinking".equals(st)?"THINKING":"speaking".equals(st)?"SPEAKING":"LISTENING";
+        long now=System.currentTimeMillis();
+        if("idle".equals(st)) taskStartAt=0;
+        else if(taskStartAt==0) taskStartAt=now;
+        boolean warn=taskStartAt>0&&now-taskStartAt>10000;
+        islandView.setText((warn?"▲ ":"◌ ")+"TASK · "+label);
+        islandView.setTextColor(warn?0xFFFFC46A:("idle".equals(st)?0xFFFFB3A7:0xFFFF6A4D));
+        islandView.setAlpha(warn?(0.72f+0.28f*(float)Math.sin(now/220.0)):1f);
+        islandEvents.add(0,new SimpleDateFormat("HH:mm:ss",Locale.CHINA).format(new Date())+"  "+label);
+        while(islandEvents.size()>12) islandEvents.remove(islandEvents.size()-1);
+        if(warn) h.postDelayed(()->{ if(taskStartAt==now) coreState("idle"); },1500);
+    }
+    void showIslandTimeline(){
+        StringBuilder sb=new StringBuilder();
+        for(int i=0;i<islandEvents.size();i++) sb.append(islandEvents.get(i)).append(i<islandEvents.size()-1?"\n":"");
+        hudShow(hud("任务灵动岛 · 时间轴").setView(hudBody(sb.length()==0?"暂无任务记录":sb.toString()))
+            .setPositiveButton("知道了",null));
+    }
     long lastCoreStateAt=0;
     void coreState(String st){ long nowMs=System.currentTimeMillis();
         if(st.equals(coreStateName)&&nowMs-lastCoreStateAt<300) return;
         coreStateName=st; lastCoreStateAt=nowMs; corePost("{type:'vizor-silk',state:'"+st+"'}");
+        if(telemetryDeck!=null) telemetryDeck.log("STATE "+st);
+        updateIsland(st);
         if(awaitingView!=null){ String label="thinking".equals(st)?"THINKING_":"speaking".equals(st)?"SPEAKING_"
             :"listening".equals(st)?"LISTENING_":"AWAITING_";
             awaitingView.setText(label); fitStatusLabel();
             boolean paper=gradeIdx==1;
             awaitingView.setTextColor("idle".equals(st)?(paper?0xFF2A0706:0xFFFFEFE8):(paper?0xFFA0101A:0xFFFF6A4D)); } }
     void menu(){ long nowMs=System.currentTimeMillis(); if(nowMs-lastMenuAt<700) return; lastMenuAt=nowMs;
-        String[] items={"功能卡片","智能体全控","地图导航","音乐","设置","使用指南","全息模式","生活管家","学习助手","娱乐","手机管家","智能增强","行程规划","生活推荐","选歌推荐","任务入口","生成文档","连续对话："+(continuous?"开":"关"),"唤醒词嘿景兆："+(wakeMode?"开":"关"),"主动关心："+(sp.getBoolean("proactive",true)?"开":"关"),"停止播报","核心色阶："+GRADE_NAMES[gradeIdx],"休眠时钟"};
+        String[] items={"功能卡片","智能体全控","地图导航","音乐","设置","使用指南","全息模式","生活管家","学习助手","娱乐","手机管家","智能增强","行程规划","生活推荐","选歌推荐","任务入口","生成文档","连续对话："+(continuous?"开":"关"),"唤醒词嘿景兆："+(wakeMode?"开":"关"),"主动关心："+(sp.getBoolean("proactive",true)?"开":"关"),"停止播报","核心色阶："+GRADE_NAMES[gradeIdx],"休眠时钟","遥测台："+(deckOn?"开":"关")};
         AlertDialog menuDlg=hudShow(hud("景兆").setAdapter(hudAdapter(items),(d,w)->{ switch(w){
             case 0: Cards.menu(this); break; case 1: Agent.menu(this); break; case 2: openNavTransition(()->Nav.menu(this),false); break; case 3: Music.menu(this); break;
             case 4: settings(); break; case 5: guide(); break; case 6: toggleHolo(); break;
@@ -504,7 +769,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 append("景兆",pr?"主动关心已开，先生。我会适时找您，不会吵您。":"主动关心已关，先生。您喊我我再来。"); break;
             case 20: interruptAll(); break;
             case 21: gradeIdx=(gradeIdx+1)%3; sp.edit().putInt("gradeIdx",gradeIdx).apply(); applyGrade(true); break;
-            case 22: toggleDormant(); break; } })); staggerList(menuDlg); }
+            case 22: toggleDormant(); break;
+            case 23: deckOn=!deckOn; if(telemetryDeck!=null) telemetryDeck.invalidate(); applyLayout(); break; } })); staggerList(menuDlg); }
     // 列表入场 stagger: 逐行淡入上移, 省电/减动效时直接呈现
     void staggerList(AlertDialog d){ if(reducedMotion()||d==null) return;
         try{ ListView lv=d.getListView(); if(lv==null) return;
@@ -517,7 +783,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         节流 80ms: 波形与核心 speaking 包络跟真实声音走, 不再靠正弦假动画。 */
     void speechLevel(float v){ long nowMs=System.currentTimeMillis();
         if(nowMs-lastSpeechLevelAt<80) return; lastSpeechLevelAt=nowMs;
-        float lv=Math.max(0f,Math.min(1f,v));
+        float lv=Math.max(0f,Math.min(1f,v)); lastSpeechLevel=lv;
         if(wave!=null&&wave.getVisibility()==View.VISIBLE) wave.push(lv);
         corePost("{type:'vizor-silk',tokenRate:"+lv+"}"); }
     void interruptAll(){ gen++; stopThinking(); if(streamConn!=null){ try{streamConn.disconnect();}catch(Exception e){} }
@@ -765,9 +1031,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         final StringBuilder full=new StringBuilder(); final StringBuilder sentBuf=new StringBuilder();
         new Thread(()->{ long t0=System.currentTimeMillis(); boolean first=true;
             HttpURLConnection c=null; BufferedReader br=null;
+            JSONArray msgs=new JSONArray(); LinkedHashMap<Integer,JSONObject> toolCalls=new LinkedHashMap<>();
             try{ String url=base.replaceAll("/+$",""); if(!url.endsWith("/chat/completions")) url+="/chat/completions";
                 JSONObject body=new JSONObject(); body.put("model",model); body.put("stream",true);
-                JSONArray msgs=new JSONArray();
                 String ctx=buildSystemCtx();
                 msgs.put(new JSONObject().put("role","system").put("content",ctx));
                 putHistory(msgs);
@@ -788,6 +1054,20 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                         if(u!=null) sp.edit().putLong("tokens",sp.getLong("tokens",0)+u.optLong("total_tokens",0)).apply();
                         JSONArray ch=j.optJSONArray("choices"); if(ch==null||ch.length()==0) continue;
                         JSONObject delta=ch.getJSONObject(0).optJSONObject("delta"); if(delta==null) continue;
+                        /* OpenAI 兼容 tool_calls 分片累积（按 index 合并 id/name/arguments） */
+                        JSONArray tcs=delta.optJSONArray("tool_calls");
+                        if(tcs!=null) for(int ti=0;ti<tcs.length();ti++){
+                            JSONObject tc=tcs.optJSONObject(ti); if(tc==null) continue;
+                            int idx=tc.optInt("index",ti);
+                            JSONObject slot=toolCalls.get(idx);
+                            if(slot==null){ slot=new JSONObject().put("id",tc.optString("id","call_"+idx))
+                                .put("type","function").put("function",new JSONObject().put("name","").put("arguments",""));
+                                toolCalls.put(idx,slot); }
+                            JSONObject fn=tc.optJSONObject("function");
+                            if(fn!=null){ JSONObject sf=slot.getJSONObject("function");
+                                String nm=fn.optString("name",""); if(!nm.isEmpty()) sf.put("name",nm);
+                                String ag=fn.optString("arguments",""); if(!ag.isEmpty()) sf.put("arguments",sf.optString("arguments","")+ag); }
+                        }
                         String piece=delta.optString("content",""); if(piece.isEmpty()) continue;
                         any=true; if(ttftMs<0) ttftMs=System.currentTimeMillis()-t0;
                         full.append(piece); sentBuf.append(piece);
@@ -801,13 +1081,37 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                             if(!sentence.isEmpty()){ final boolean f=first; first=false;
                                 h.post(()->{ if(myGen==gen){ coreState("speaking"); speakQueue(sentence,f); } }); } }
                     }catch(Exception e){} }
-                if(!any) throw new Exception("empty stream");
+                if(!any && toolCalls.isEmpty()) throw new Exception("empty stream");
                 String rest=sentBuf.toString().trim();
                 if(!rest.isEmpty()){ final boolean f=first; h.post(()->{ if(myGen==gen) speakQueue(rest,f); }); }
                 flushStreamUi(full.toString(),myGen);
                 lastApiMs=System.currentTimeMillis()-t0;
                 sp.edit().putLong("calls",sp.getLong("calls",0)+1).apply();
-                h.post(()->{ if(myGen!=gen) return; saveHist("assistant",full.toString()); applyEmotion(); tick0(); Agent.onReplyDone(this,s,full.toString()); });
+                if(!toolCalls.isEmpty()){
+                    JSONArray follow=new JSONArray(msgs.toString());
+                    follow.put(new JSONObject().put("role","assistant").put("content",full.toString())
+                        .put("tool_calls",new JSONArray(new ArrayList<>(toolCalls.values()))));
+                    ArrayList<String> results=new ArrayList<>();
+                    for(JSONObject tc:toolCalls.values()){
+                        JSONObject fn=tc.optJSONObject("function");
+                        String nm=fn==null?"":fn.optString("name","");
+                        String ag=fn==null?"":fn.optString("arguments","");
+                        String res=executeTool(nm,ag);
+                        results.add(res);
+                        follow.put(new JSONObject().put("role","tool").put("tool_call_id",tc.optString("id",""))
+                            .put("name",nm).put("content",res));
+                    }
+                    final ArrayList<String> fRes=results;
+                    h.post(()->{ if(myGen==gen) appendToolChain(toolCalls,fRes); });
+                    String answer=callApiMessages(follow,key,base,model);
+                    if(myGen!=gen) return;
+                    if(!answer.isEmpty()){
+                        full.setLength(0); full.append(answer); flushStreamUi(answer,myGen);
+                        final String fin=answer;
+                        h.post(()->{ if(myGen!=gen) return; coreState("speaking"); append("景兆",fin);
+                            saveHist("assistant",fin); speak(fin); tick0(); Agent.onReplyDone(this,s,fin); });
+                    } else h.post(()->{ if(myGen==gen) coreState("idle"); });
+                } else h.post(()->{ if(myGen!=gen) return; saveHist("assistant",full.toString()); applyEmotion(); tick0(); Agent.onReplyDone(this,s,full.toString()); });
             }catch(Exception e){ if(myGen!=gen) return;
                 flushStreamUi(full.toString(),myGen);
                 if(full.length()==0){ String r=callApi(s); h.post(()->{ if(myGen!=gen) return; setLastChat(r); saveHist("assistant",r); speak(r); }); }
@@ -818,6 +1122,65 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 if(streamConn==c) streamConn=null;
             }
         }).start(); }
+    /** 模型 tool_calls 白名单：只映射本机已有的安全能力，不执行任意命令 */
+    String executeTool(String name,String args){
+        try{
+            String n=name==null?"":name.toLowerCase(), q=args==null?"":args;
+            try{ JSONObject j=new JSONObject(q);
+                q=j.optString("query",j.optString("text",j.optString("command",j.optString("target",q)))); }catch(Exception ignored){}
+            if(q.length()>200) q=q.substring(0,200);
+            if(n.contains("device")||n.contains("app")||n.contains("torch")||n.contains("volume")
+               ||n.contains("battery")||n.contains("reminder")||n.contains("control")){
+                String r=deviceCmd(q);
+                return r!=null?r:"设备指令未匹配："+q;
+            }
+            if(n.contains("memory")||n.contains("pref")){
+                if(q.contains("记住")||q.contains("喜欢")){ extractPref(q); return "已记下偏好："+q; }
+                String p=prefsText().trim(); return p.isEmpty()?"暂无偏好记录":p;
+            }
+            if(n.contains("telemetry")||n.contains("status")||n.contains("health")){
+                String r=Agent.handle(this,q); return r!=null?r:buildSystemCtx(); }
+            if(n.contains("agent")||n.contains("screen")||n.contains("nav")){
+                String r=Agent.handle(this,q); return r!=null?r:"全控能力需要开启无障碍服务"; }
+            return "未授权的工具："+n;
+        }catch(Exception e){ return "工具执行失败："+e.getMessage(); }
+    }
+    /** 竖向工具语义链：显示模型发起的工具与本机执行结果，并给核心一次光脉冲 */
+    void appendToolChain(LinkedHashMap<Integer,JSONObject> calls,ArrayList<String> results){
+        if(calls==null||calls.isEmpty()) return;
+        StringBuilder sb=new StringBuilder("⌘ TOOL CHAIN");
+        int i=0;
+        for(JSONObject tc:calls.values()){
+            JSONObject fn=tc.optJSONObject("function");
+            String nm=fn==null?tc.optString("name","tool"):fn.optString("name","tool");
+            String ag=fn==null?tc.optString("arguments",""):fn.optString("arguments","");
+            if(ag.length()>56) ag=ag.substring(0,53)+"…";
+            String res=i<results.size()?results.get(i):"";
+            if(res.length()>84) res=res.substring(0,81)+"…";
+            sb.append("\n├─ ").append(nm).append(ag.isEmpty()?"":" · "+ag)
+              .append("\n└─ ").append(res.replace("\n"," "));
+            i++;
+        }
+        append("景兆",sb.toString());
+        if(telemetryDeck!=null) telemetryDeck.log("TOOL "+sb.toString().replace("\n"," "));
+        corePost("{type:'vizor-silk',impulse:1,tokenRate:.7}");
+    }
+    String callApiMessages(JSONArray msgs,String key,String base,String model){
+        HttpURLConnection c=null;
+        try{ String url=base.replaceAll("/+$",""); if(!url.endsWith("/chat/completions")) url+="/chat/completions";
+            JSONObject body=new JSONObject(); body.put("model",model); body.put("stream",false); body.put("messages",msgs);
+            c=(HttpURLConnection)new URL(url).openConnection();
+            c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(60000);
+            c.setRequestProperty("Content-Type","application/json"); c.setRequestProperty("Authorization","Bearer "+key); c.setDoOutput(true);
+            c.getOutputStream().write(body.toString().getBytes("UTF-8"));
+            InputStream in=c.getResponseCode()<400?c.getInputStream():c.getErrorStream();
+            JSONObject j=new JSONObject(new String(readAll(in),"UTF-8"));
+            JSONObject u=j.optJSONObject("usage");
+            if(u!=null) sp.edit().putLong("tokens",sp.getLong("tokens",0)+u.optLong("total_tokens",0)).apply();
+            return j.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content","").trim();
+        }catch(Exception e){ return ""; }
+        finally{ if(c!=null) try{ c.disconnect(); }catch(Exception ignored){} }
+    }
     String pendingStreamSnap=null; int pendingStreamGen=-1; long lastStreamUiAt=0; boolean streamUiQueued=false;
     void scheduleStreamUi(String snap,int myGen){           // 流式节流: 只保留最新快照, 80ms 合并一次
         pendingStreamSnap=snap; pendingStreamGen=myGen;
@@ -1216,22 +1579,32 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     // 原生不再转发 zoomDelta(scaleDet 已停用, 否则与 JS 捏合双重缩放), 也不再转发双击 resetView。
     // 原生仅保留: DOWN 时禁止父容器拦截、全息顶部下滑退出侦测、第二指落下轻触感。
     void setupCoreTouch(){
-        final float[] downY=new float[1]; final boolean[] holoExitArmed=new boolean[1];
+        final float[] downX=new float[1],downY=new float[1]; final boolean[] holoExitArmed=new boolean[1];
+        final Runnable[] radialPending=new Runnable[1];
         core.setOnTouchListener((v,e)->{
             switch(e.getActionMasked()){
                 case android.view.MotionEvent.ACTION_DOWN:
                     if(v.getParent()!=null) v.getParent().requestDisallowInterceptTouchEvent(true);
-                    downY[0]=e.getY(); holoExitArmed[0]=holo&&e.getY()<dp(80); break;
+                    downX[0]=e.getX(); downY[0]=e.getY(); holoExitArmed[0]=holo&&e.getY()<dp(80);
+                    h.removeCallbacks(radialPending[0]);
+                    radialPending[0]=()->{ if(!holo&&radialView!=null&&radialView.getParent()==null)
+                        showRadial(downX[0],downY[0]); };
+                    /* 核心 JS 长按充能约 0.4-0.8s，900ms 后唤出径向轮盘，两者不打架 */
+                    if(!holo) h.postDelayed(radialPending[0],900);
+                    break;
                 case android.view.MotionEvent.ACTION_POINTER_DOWN:
+                    h.removeCallbacks(radialPending[0]);
                     haptic(core,HapticFeedbackConstants.CLOCK_TICK); break;
                 case android.view.MotionEvent.ACTION_MOVE:
+                    if(e.getPointerCount()>1||Math.hypot(e.getX()-downX[0],e.getY()-downY[0])>dp(14))
+                        h.removeCallbacks(radialPending[0]);
                     if(e.getPointerCount()==1&&holoExitArmed[0]&&e.getY()-downY[0]>dp(160)){
                         holoExitArmed[0]=false;
                         haptic(core,HapticFeedbackConstants.LONG_PRESS); toggleHolo(); }
                     break;
                 case android.view.MotionEvent.ACTION_UP:
                 case android.view.MotionEvent.ACTION_CANCEL:
-                    holoExitArmed[0]=false; break;
+                    h.removeCallbacks(radialPending[0]); holoExitArmed[0]=false; break;
             }
             return false; });
     }
