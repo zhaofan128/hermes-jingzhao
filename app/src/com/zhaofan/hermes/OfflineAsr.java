@@ -57,7 +57,7 @@ public class OfflineAsr {
         IDLE_H.postDelayed(IDLE_RELEASE, delay);
     }
 
-    /** 立即释放闲置模型（省电模式开启时由 Lane4 调用）；正在聆听则等本轮结束再排。 */
+    /** 立即释放闲置模型（省电模式开启时调用）；正在聆听则等本轮结束再排。 */
     public static void releaseIdleNow() {
         synchronized (OfflineAsr.class) {
             if (listening || recognizer == null) return;

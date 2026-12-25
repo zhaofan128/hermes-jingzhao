@@ -133,10 +133,6 @@ public class Voice {
                 guideMicPermission(a);
                 return;
             }
-            // 音乐让路：边放歌边听，麦克风先听见的是歌词，嘈杂处更听不清先生。
-            // 聆听期间把音乐压到近乎静音（唤醒模式只压一半，免得整天放歌都小声），
-            // 停听后由 Music 自己轮询恢复；离线/系统/自录音三条路都覆盖。
-            Music.duckForVoice(a, a.wakeMode && !a.continuous ? 0.35f : 0.08f);
             haptic(a); // 吃饭/走路不看屏：震一下确认「我开始听了」
             // 2.6 预热：先生说话期间并行加载回复声音模型（未配云时离线 TTS），
             // 回复到达直接出声，不付 121MB 冷启动。云流式无需预热，内部判断。
@@ -708,7 +704,6 @@ public class Voice {
             if (a.micBtn != null) a.micBtn.setText("\uD83D\uDD34 再听一次…您说");
             a.h.postDelayed(() -> {
                 if (my != session) return; // 先生已手动重开/取消，别叠一层聆听
-                Music.duckForVoice(a, 0.08f); // 自动重试同样让音乐让路
                 startAttempt(a, my, langs, idx, busyRetried, true);
             }, 450);
             return;

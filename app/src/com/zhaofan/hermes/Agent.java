@@ -8,6 +8,8 @@ import android.hardware.SensorManager;
 import android.os.BatteryManager;
 import android.content.IntentFilter;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -22,7 +24,7 @@ public class Agent {
         a.translateMode = a.sp.getBoolean("translateMode", a.translateMode);
         String[] items = {"手机全控（无障碍）：" + (AgentService.instance != null ? "已开启" : "未开启"),
             "看屏幕（屏幕理解）", "跨App任务示例",
-            "实时翻译耳机：" + (a.translateMode ? "开" : "关"), "健康播报", "环境音效：" + (a.ambientOn ? "开" : "关"),
+            "实时翻译耳机：" + (a.translateMode ? "开" : "关"), "健康播报",
             "核心形态切换", "动态壁纸", "桌面小部件说明",
             "播报简报（时间·地点·天气）",
             "自动接话：" + (followEnabled(a) ? "开" : "关"),
@@ -37,19 +39,18 @@ public class Agent {
                     a.append("景兆", a.translateMode ? "实时翻译耳机已开，先生。点语音说中文，我译成英文念给您听；再说一句继续。说「关翻译」也能关。" : "实时翻译耳机已关，先生。");
                     a.speak(a.translateMode ? "实时翻译耳机已开，先生。" : "实时翻译耳机已关，先生。"); break;
                 case 4: health(a); break;
-                case 5: a.toggleAmbient(); break;
-                case 6: a.cycleMorph(); break;
-                case 7: try { a.startActivity(new Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
+                case 5: a.cycleMorph(); break;
+                case 6: try { a.startActivity(new Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
                         .putExtra(android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
                             new android.content.ComponentName(a, CoreWallpaper.class))); }
                     catch (Exception e) { a.append("景兆", "先生，去系统设置搜「动态壁纸」选景兆核心。"); } break;
-                case 8: a.append("景兆", "先生，长按桌面空白处 → 小部件 → 景兆 HERMES，拖到桌面即可。点小部件直接打开我。"); break;
-                case 9: briefing(a); break;
-                case 10: setFollowEnabled(a, !followEnabled(a));
+                case 7: a.append("景兆", "先生，长按桌面空白处 → 小部件 → 景兆 HERMES，拖到桌面即可。点小部件直接打开我。"); break;
+                case 8: briefing(a); break;
+                case 9: setFollowEnabled(a, !followEnabled(a));
                     a.append("景兆", followEnabled(a)
                         ? "自动接话已开，先生。我会在回复后顺着往下接一句，沉默久了也会轻轻开口；安静时段不打扰。"
                         : "自动接话已关，先生。我只答您问的，不主动往下接了。"); break;
-                case 11: quietFor(a, 2 * 3600000L);
+                case 10: quietFor(a, 2 * 3600000L);
                     a.append("景兆", "好的，先生。接下来两小时我安安静静守着，不主动开口；您喊我，我立刻在。"); break;
             }
         }));
@@ -699,7 +700,7 @@ public class Agent {
     }
 
     /**
-     * 播报简报：时间、地点、真实天气（Open-Meteo，与 Lane1 同源）、临近提醒、电量与话题承接。
+     * 播报简报：时间、地点、真实天气（Open-Meteo 免费接口）、临近提醒、电量与话题承接。
      * 天气查不到就如实说或用 3 小时内缓存并注明，绝不编造。异步播报，不阻塞界面。
      */
     public static void briefing(final MainActivity a) {
@@ -799,7 +800,7 @@ public class Agent {
                     : "还是照老样子给您记着" + drink + "，先生。要换换口味也可以跟我说。",
                     "吃完要我提醒您活动活动吗，先生？久坐对身体不好。"};
         } else if ("购物".equals(topic)) {
-            pool = new String[]{"要我把这件记进购物清单吗，先生？免得回头忘了。",
+            pool = new String[]{"要我帮您记下来吗，先生？免得回头忘了。",
                     "预算大概多少，先生？我按这个范围帮您挑。"};
         } else if ("新闻".equals(topic)) {
             pool = new String[]{"要我再挑一条跟您有关的细说吗，先生？",
@@ -905,18 +906,18 @@ public class Agent {
         }).start();
     }
 
-    /** 真实天气一句（Open-Meteo 免费无 key，与 Lane1.weather 同源同口径）。 */
+    /** 真实天气一句（Open-Meteo 免费无 key）。 */
     private static String fetchWeatherPhrase(String city) throws Exception {
         double lat = 28.68, lon = 116.06;   // 南昌
         if (!"南昌".equals(city)) {
-            JSONObject g = Lane1.getJson("https://geocoding-api.open-meteo.com/v1/search?name="
+            JSONObject g = getJson("https://geocoding-api.open-meteo.com/v1/search?name="
                     + URLEncoder.encode(city, "UTF-8") + "&count=1&language=zh&format=json");
             JSONArray r = g.optJSONArray("results");
             if (r == null || r.length() == 0) throw new Exception("没找到城市");
             lat = r.getJSONObject(0).getDouble("latitude");
             lon = r.getJSONObject(0).getDouble("longitude");
         }
-        JSONObject j = Lane1.getJson("https://api.open-meteo.com/v1/forecast?latitude=" + lat
+        JSONObject j = getJson("https://api.open-meteo.com/v1/forecast?latitude=" + lat
                 + "&longitude=" + lon
                 + "&current=temperature_2m,apparent_temperature,weather_code"
                 + "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
@@ -925,7 +926,7 @@ public class Agent {
         int code = cur.optInt("weather_code", -1);
         double temp = cur.optDouble("temperature_2m", Double.NaN);
         double feel = cur.optDouble("apparent_temperature", Double.NaN);
-        StringBuilder sb = new StringBuilder("现在").append(Lane1.wmo(code));
+        StringBuilder sb = new StringBuilder("现在").append(wmo(code));
         if (!Double.isNaN(temp)) sb.append("，").append(Math.round(temp)).append("度");
         if (!Double.isNaN(feel) && Math.abs(feel - temp) >= 2)
             sb.append("，体感").append(Math.round(feel)).append("度");
@@ -1016,5 +1017,39 @@ public class Agent {
                 .putString("agentTopic", lastTopic)
                 .putLong("agentLastUserAt", lastUserAt)
                 .putLong("agentLastReplyAt", lastReplyAt).apply();
+    }
+
+    /** Open-Meteo 请求（天气、出门简报用），失败抛出可读原因 */
+    private static JSONObject getJson(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(10000); c.setReadTimeout(15000);
+        c.setRequestProperty("User-Agent", "JingZhao/1.8");
+        try {
+            int code = c.getResponseCode();
+            InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n;
+            if (in != null) while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+            if (code >= 400) throw new Exception(code == 429 ? "接口太忙（限流），过会儿再查"
+                    : "天气接口返回错误（HTTP " + code + "）");
+            JSONObject j;
+            try { j = new JSONObject(new String(o.toByteArray(), "UTF-8")); }
+            catch (Exception e) { throw new Exception("天气接口返回的数据看不懂，稍后再试"); }
+            if (j.optBoolean("error", false)) throw new Exception(j.optString("reason", "接口返回错误"));
+            return j;
+        } finally { c.disconnect(); }
+    }
+
+    /** WMO 天气码转中文 */
+    private static String wmo(int code) {
+        switch (code) {
+            case 0: return "晴"; case 1: return "大部晴朗"; case 2: return "多云"; case 3: return "阴";
+            case 45: case 48: return "雾"; case 51: case 53: case 55: return "毛毛雨";
+            case 56: case 57: return "冻毛毛雨"; case 61: return "小雨"; case 63: return "中雨"; case 65: return "大雨";
+            case 66: case 67: return "冻雨"; case 71: return "小雪"; case 73: return "中雪"; case 75: return "大雪";
+            case 77: return "雪粒"; case 80: return "阵雨"; case 81: return "较强阵雨"; case 82: return "暴雨阵雨";
+            case 85: case 86: return "阵雪"; case 95: return "雷阵雨";
+            case 96: case 99: return "雷阵雨伴冰雹"; default: return "天气状况未知";
+        }
     }
 }

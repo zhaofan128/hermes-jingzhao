@@ -57,7 +57,7 @@ public class OfflineTts {
     // 闲置释放：121MB 模型常驻不耗 CPU，但占内存。真机首音频 12.1s 的主因之一
     // 就是闲置释放后冷重载（读 121MB+建 ORT 会话+首句整句合成）。
     // 2.6 改常驻优先：普通模式闲置 30 分钟才释放，省电/低内存机 5 分钟；
-    // Lane4 省电开关仍可 releaseIdleNow 立即释放。
+    // 省电开关仍可 releaseIdleNow 立即释放。
     private static final android.os.Handler IDLE_H =
             new android.os.Handler(android.os.Looper.getMainLooper());
     private static final Runnable IDLE_RELEASE = () -> releaseIdleNow();
@@ -70,7 +70,7 @@ public class OfflineTts {
         IDLE_H.postDelayed(IDLE_RELEASE, delay);
     }
 
-    /** 立即释放闲置引擎（省电模式开启时由 Lane4 调用）；播报/排队中不动。 */
+    /** 立即释放闲置引擎（省电模式开启时调用）；播报/排队中不动。 */
     public static void releaseIdleNow() {
         synchronized (LOCK) {
             if (workerRunning || !QUEUE.isEmpty() || engine == null) return;

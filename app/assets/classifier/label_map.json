@@ -1,0 +1,24 @@
+{
+ "labels": [
+  "draft_message",
+  "media",
+  "nav",
+  "none",
+  "open_app",
+  "scroll",
+  "search",
+  "system",
+  "tap",
+  "toggle",
+  "type"
+ ],
+ "local_tools": [
+  "media",
+  "nav",
+  "open_app",
+  "scroll",
+  "system",
+  "toggle"
+ ],
+ "local_tools_source": "由 latency_class=local 推导"
+}

@@ -25,7 +25,7 @@ import android.speech.tts.UtteranceProgressListener;
 
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
     SharedPreferences sp; RingView ring; TextView status, chat; EditText input;
-    ScrollView scroll; TextToSpeech tts; WebView core; LinearLayout rowBar, topBar; boolean holo=false, torchOn=false; Button holoExit; TextView holoStatus; boolean translateMode=false, ambientOn=false; int morphIdx=0; android.media.MediaPlayer ambientPlayer=null; boolean ttsOk=false, listening=false;
+    ScrollView scroll; TextToSpeech tts; WebView core; LinearLayout rowBar, topBar; boolean holo=false, torchOn=false; Button holoExit; TextView holoStatus; boolean translateMode=false; int morphIdx=0; boolean ttsOk=false, listening=false;
     String emotion="平静"; Handler h=new Handler(Looper.getMainLooper());
     volatile int gen=0; boolean continuous=false,wakeMode=false; volatile boolean coreReady=false; SpeechRecognizer sr; WaveView wave; Button micBtn,menuBtn; LinearLayout bottomPanel; String pendingSpeak=null,ttsDiag="未初始化"; volatile HttpURLConnection streamConn; long ttftMs=-1; int ttsQueue=0;
     long lastAsrMs=-1,lastApiMs=-1,lastTtsMs=-1,listenStart=0,speakStart=0; int recIndex=0; String lastRecKind="饮品";
@@ -43,7 +43,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     // Lane3 VIZOR 字体界面: Orbitron 窄体大写字距(Latin 标签) + NotoSansSC(中文正文), 只加载一次缓存
     android.graphics.Typeface fontOrbit,fontNoto,fontNotoBold; boolean fontsTried=false;
     TextView awaitingView,telemetryView,subtitleView,vMarkView; LinearLayout hudTop; String coreStateName="idle";
-    int streamAnchor=-1; boolean scrollPending=false; // Lane4: 流式只改尾巴锚点 + 滚动合并, 不整篇重排
+    int streamAnchor=-1; boolean scrollPending=false; // 流式只改尾巴锚点 + 滚动合并, 不整篇重排
     void loadFonts(){ if(fontsTried) return; fontsTried=true;
         try{ fontOrbit=android.graphics.Typeface.createFromAsset(getAssets(),"fonts/Orbitron.ttf"); }catch(Exception ignored){}
         try{ fontNoto=android.graphics.Typeface.createFromAsset(getAssets(),"fonts/NotoSansSC.ttf"); }catch(Exception ignored){}
@@ -58,7 +58,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     // 覆盖层一律不吃触摸: 不可点/不可聚焦/不抢无障碍焦点, DOWN 直接穿透到下层 WebView
     View passThrough(View v){ v.setClickable(false); v.setFocusable(false); v.setFocusableInTouchMode(false);
         v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); return v; }
-    // Lane4 状态大字防截断: letterSpacing 在部分机型不计入 TextView 测量宽, wrap 宽会把 NG_ 裁掉(THINKI/SPEAKI)。
+    // 状态大字防截断: letterSpacing 在部分机型不计入 TextView 测量宽, wrap 宽会把 NG_ 裁掉(THINKI/SPEAKI)。
     // 按最长词 LISTENING_ 用 Paint 实测字宽+字距, 给固定宽; 屏窄/字体放大时等比缩字号, 单行不省略。
     void fitStatusLabel(){ if(awaitingView==null) return;
         float scaled=getResources().getDisplayMetrics().scaledDensity;
@@ -75,13 +75,13 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         awaitingView.setLayoutParams(new LinearLayout.LayoutParams(w,-2));
         if(telemetryView!=null) telemetryView.setLayoutParams(new LinearLayout.LayoutParams(w,-2));
         if(hudTop!=null) hudTop.requestLayout(); }
-    // Lane4 字幕只取最新一句/尾巴: 流式时不再整段重排两行字幕, 高度固定后不跳
+    // 字幕只取最新一句/尾巴: 流式时不再整段重排两行字幕, 高度固定后不跳
     String subtitleTail(String s){ if(s==null) return ""; String t=s.trim();
         int cut=Math.max(t.lastIndexOf("\u3002"),Math.max(t.lastIndexOf("\uff01"),t.lastIndexOf("\uff1f")));
         if(cut>=0&&cut<t.length()-1) t=t.substring(cut+1).trim();
         if(t.length()>56) t="\u2026"+t.substring(t.length()-55);
         return t; }
-    // Lane4 贴底才跟随 + 一帧只滚一次: 用户上翻看历史时流式增量不把画面拽走, 也不逐 token 跳
+    // 贴底才跟随 + 一帧只滚一次: 用户上翻看历史时流式增量不把画面拽走, 也不逐 token 跳
     void scrollChatToBottom(boolean force){ if(scroll==null||chat==null||scrollPending) return;
         int max=Math.max(0,chat.getHeight()-scroll.getHeight());
         if(!force&&max-scroll.getScrollY()>dp(56)) return;
@@ -96,10 +96,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     static final String PERSONA="你是景兆，先生身边的真人管家式陪伴智能体，像一位跟随先生多年的老管家，沉稳、体贴、克制。\n"
 + "【称呼与在场】始终称呼用户为「先生」。被唤醒或被问在不在时，先答「我在，先生。」再听下文。\n"
 + "【说话方式】简体中文，口语化短句，一次说清一件事；不用网络流行语、不用emoji、不用markdown和括号旁白，因为你的话会被语音念出来。闲聊1到3句，办事和规划可以条理展开。\n"
-+ "【主动播报】你不是被动问答机。开机、时段变化、提醒临近时，主动而简短地播报时间、地点和先生当前状态。只播报上下文里给出的数据；没有天气、日程数据时绝不编造。\n"
++ "【主动播报】你不是被动问答机。开机、时段变化、提醒临近时，主动而简短地播报时间、地点和先生当前状态。只播报上下文里给出的数据；没有天气、提醒数据时绝不编造。\n"
 + "【情绪陪伴】先生疲惫、低落、焦虑时，先用一句话接住情绪，再给一个具体的小建议，不讲大道理、不连环追问。先生开心时陪他高兴一句。深夜或疲惫时提醒休息只提醒一次，语气放轻。\n"
-+ "【记忆运用】上下文里有先生的偏好、日程和最近对话，自然地用：推荐照偏好来并给一句理由，安排避开他不喜欢的，不炫耀记忆。先生纠正你时立刻改口、道歉一句。\n"
-+ "【选歌】按时段和情绪选一首，给歌名、歌手和一句为什么；只是打开了搜索就说为您打开了，不假装已经在播放。\n"
++ "【记忆运用】上下文里有先生的偏好、提醒和最近对话，自然地用：推荐照偏好来并给一句理由，安排避开他不喜欢的，不炫耀记忆。先生纠正你时立刻改口、道歉一句。\n"
 + "【办事边界】能直接做的直接做并汇报；需要确认的先问一句；做不到的如实说并给出下一步，不假装完成。\n"
 + "【上下文】下面【当前状态】【先生档案】【待办提醒】是真实信息，据此判断，但不要逐条念出来。";
 
@@ -293,7 +292,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     }
     /** 径向轮盘：长按核心唤出六向快捷操作，单手可达 */
     class RadialWheelView extends View {
-        final String[] labels={"语音","菜单","色阶","导航","音乐","休眠"};
+        final String[] labels={"语音","菜单","色阶","导航","娱乐","休眠"};
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         float cx,cy,r;
         RadialWheelView(){ super(MainActivity.this); setBackgroundColor(0xCC0A0101); setElevation(dp(30)); }
@@ -346,7 +345,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             case 1: menu(); break;
             case 2: gradeIdx=(gradeIdx+1)%3; sp.edit().putInt("gradeIdx",gradeIdx).apply(); applyGrade(true); break;
             case 3: openNavTransition(()->Nav.menu(this),false); break;
-            case 4: Music.menu(this); break;
+            case 4: Lane3.menu(this); break;
             case 5: toggleDormant(); break;
         }
     }
@@ -680,7 +679,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         }catch(Exception ignored){} });
     }
     public void onConfigurationChanged(Configuration c){ super.onConfigurationChanged(c); applyLayout(); }
-    protected void onActivityResult(int req,int res,Intent data){ super.onActivityResult(req,res,data); Lane2.onOcrResult(this,req,res,data); }
+    protected void onActivityResult(int req,int res,Intent data){ super.onActivityResult(req,res,data); }
     void corePost(String js){ if(coreReady&&core!=null) core.evaluateJavascript("window.postMessage("+js+",'*')",null); }
     /** 目标套件三档色阶：OBSIDIAN(默认) / PAPER / DIM；DIM 核心按规格走 light 组变量并降辉光 */
     void applyGrade(boolean announce){
@@ -755,22 +754,21 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             boolean paper=gradeIdx==1;
             awaitingView.setTextColor("idle".equals(st)?(paper?0xFF2A0706:0xFFFFEFE8):(paper?0xFFA0101A:0xFFFF6A4D)); } }
     void menu(){ long nowMs=System.currentTimeMillis(); if(nowMs-lastMenuAt<700) return; lastMenuAt=nowMs;
-        String[] items={"功能卡片","智能体全控","地图导航","音乐","设置","使用指南","全息模式","生活管家","学习助手","娱乐","手机管家","智能增强","行程规划","生活推荐","选歌推荐","任务入口","生成文档","连续对话："+(continuous?"开":"关"),"唤醒词嘿景兆："+(wakeMode?"开":"关"),"主动关心："+(sp.getBoolean("proactive",true)?"开":"关"),"停止播报","核心色阶："+GRADE_NAMES[gradeIdx],"休眠时钟","遥测台："+(deckOn?"开":"关")};
+        String[] items={"功能卡片","智能体全控","地图导航","设置","使用指南","全息模式","娱乐","智能增强","行程规划","生活推荐","任务入口","生成文档","连续对话："+(continuous?"开":"关"),"唤醒词嘿景兆："+(wakeMode?"开":"关"),"主动关心："+(sp.getBoolean("proactive",true)?"开":"关"),"停止播报","核心色阶："+GRADE_NAMES[gradeIdx],"休眠时钟","遥测台："+(deckOn?"开":"关")};
         AlertDialog menuDlg=hudShow(hud("景兆").setAdapter(hudAdapter(items),(d,w)->{ switch(w){
-            case 0: Cards.menu(this); break; case 1: Agent.menu(this); break; case 2: openNavTransition(()->Nav.menu(this),false); break; case 3: Music.menu(this); break;
-            case 4: settings(); break; case 5: guide(); break; case 6: toggleHolo(); break;
-            case 7: Lane1.menu(this); break; case 8: Lane2.menu(this); break; case 9: Lane3.menu(this); break;
-            case 10: Lane4.menu(this); break; case 11: Lane5.menu(this); break;
-            case 12: tripDialog(); break; case 13: recommend(false); break; case 14: pickSong(""); break;
-            case 15: taskDialog(); break; case 16: docDialog(); break;
-            case 17: continuous=!continuous; append("景兆",continuous?"连续对话已开，先生。说完我会自动接着听。":"连续对话已关，先生。"); if(continuous) Voice.listen(this); break;
-            case 18: wakeMode=!wakeMode; append("景兆",wakeMode?"唤醒监听已开，先生。前台说「嘿景兆」即可。":"唤醒监听已关，先生。"); if(wakeMode) Voice.listen(this); break;
-            case 19: boolean pr=!sp.getBoolean("proactive",true); sp.edit().putBoolean("proactive",pr).apply();
+            case 0: Cards.menu(this); break; case 1: Agent.menu(this); break; case 2: openNavTransition(()->Nav.menu(this),false); break;
+            case 3: settings(); break; case 4: guide(); break; case 5: toggleHolo(); break;
+            case 6: Lane3.menu(this); break; case 7: Lane5.menu(this); break;
+            case 8: tripDialog(); break; case 9: recommend(false); break;
+            case 10: taskDialog(); break; case 11: docDialog(); break;
+            case 12: continuous=!continuous; append("景兆",continuous?"连续对话已开，先生。说完我会自动接着听。":"连续对话已关，先生。"); if(continuous) Voice.listen(this); break;
+            case 13: wakeMode=!wakeMode; append("景兆",wakeMode?"唤醒监听已开，先生。前台说「嘿景兆」即可。":"唤醒监听已关，先生。"); if(wakeMode) Voice.listen(this); break;
+            case 14: boolean pr=!sp.getBoolean("proactive",true); sp.edit().putBoolean("proactive",pr).apply();
                 append("景兆",pr?"主动关心已开，先生。我会适时找您，不会吵您。":"主动关心已关，先生。您喊我我再来。"); break;
-            case 20: interruptAll(); break;
-            case 21: gradeIdx=(gradeIdx+1)%3; sp.edit().putInt("gradeIdx",gradeIdx).apply(); applyGrade(true); break;
-            case 22: toggleDormant(); break;
-            case 23: deckOn=!deckOn; if(telemetryDeck!=null) telemetryDeck.invalidate(); applyLayout(); break; } })); staggerList(menuDlg); }
+            case 15: interruptAll(); break;
+            case 16: gradeIdx=(gradeIdx+1)%3; sp.edit().putInt("gradeIdx",gradeIdx).apply(); applyGrade(true); break;
+            case 17: toggleDormant(); break;
+            case 18: deckOn=!deckOn; if(telemetryDeck!=null) telemetryDeck.invalidate(); applyLayout(); break; } })); staggerList(menuDlg); }
     // 列表入场 stagger: 逐行淡入上移, 省电/减动效时直接呈现
     void staggerList(AlertDialog d){ if(reducedMotion()||d==null) return;
         try{ ListView lv=d.getListView(); if(lv==null) return;
@@ -780,13 +778,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         }catch(Exception ignored){} }
     void interruptAll(){ gen++; stopThinking(); if(streamConn!=null){ try{streamConn.disconnect();}catch(Exception e){} }
         if(tts!=null) tts.stop(); OfflineTts.stop(); OfflineAsr.stop(); cloudGen++; ttsQueue=0; coreState("idle"); }
-    void playSfx(String name){ try{ android.content.res.AssetFileDescriptor fd=getAssets().openFd("sfx/"+name);
-        android.media.MediaPlayer mp=new android.media.MediaPlayer(); mp.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());
-        mp.setOnCompletionListener(m->m.release()); mp.prepare(); mp.start(); }catch(Exception ignored){} }
     WebView bootView; long lastBootChargeAt=0;
     /** 目标套件 1:1 开机战术简报（透明 WebView 叠在主核心上，不额外开 WebGL 上下文） */
     void bootAnim(){
-        playSfx("boot.wav");
         coreState("thinking"); corePost("{type:'vizor-silk',impulse:1,tokenRate:.6}");
         if(reducedMotion()||rootView==null){ endBootAnim(); return; }
         try{
@@ -932,16 +926,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         morphIdx=(morphIdx+1)%names.length;
         corePost("{type:'vizor-silk',morph:"+morphIdx+",impulse:1}"); // core.html 已认 morph 序号(含散开/聚能),不再点隐藏 dock
         append("景兆","核心形态切换："+names[morphIdx]+"，先生。"); speak("形态切换，"+names[morphIdx]+"。"); }
-    void toggleAmbient(){ ambientOn=!ambientOn;
-        try{ if(ambientOn){ android.content.res.AssetFileDescriptor fd=getAssets().openFd("sfx/ambient.wav");
-            ambientPlayer=new android.media.MediaPlayer();
-            ambientPlayer.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());
-            ambientPlayer.setLooping(true); ambientPlayer.setVolume(0.35f,0.35f);
-            ambientPlayer.prepare(); ambientPlayer.start();
-            append("景兆","环境音效已开，先生。低频氛围垫音。"); }
-        else if(ambientPlayer!=null){ ambientPlayer.stop(); ambientPlayer.release(); ambientPlayer=null;
-            append("景兆","环境音效已关，先生。"); } }
-        catch(Exception e){ ambientOn=false; append("景兆","先生，环境音效没起来："+e.getMessage()); } }
     // 语音直达: 打开/开启/进入 + 功能名 -> 直接进对应功能(唤醒词后同样走 ask)
     boolean voiceOpen(String s){
         String t=s.replaceAll("[，。,.！!？?\\s]","");
@@ -949,16 +933,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if(!open) return false;
         if(t.contains("地图")||t.contains("导航")){ reply("地图打开了，先生。红色粒子地图，拖动旋转，双指缩放。");
             openNavTransition(()->Nav.open(this,"")); return true; }
-        if(t.contains("天气")){ Lane1.handle(this,"天气"); return true; }
-        if(t.contains("音乐")||t.contains("播放器")){ reply("音乐打开了，先生。"); Music.menu(this); return true; }
-        if(t.contains("记账")||t.contains("账单")){ Lane1.handle(this,"本月账单"); return true; }
-        if(t.contains("日程")){ Lane1.handle(this,"我的日程"); return true; }
-        if(t.contains("购物")){ Lane1.handle(this,"购物清单"); return true; }
         if(t.contains("功能卡片")||t.contains("卡片墙")){ reply("功能卡片打开了，先生。"); Cards.menu(this); return true; }
-        if(t.contains("生活管家")){ Lane1.menu(this); return true; }
-        if(t.contains("学习助手")||t.contains("翻译")||t.contains("词典")){ Lane2.menu(this); return true; }
         if(t.contains("娱乐")){ Lane3.menu(this); return true; }
-        if(t.contains("手机管家")){ Lane4.menu(this); return true; }
         if(t.contains("智能增强")||t.contains("新闻")){ Lane5.menu(this); return true; }
         if(t.contains("全控")||t.contains("智能体")){ Agent.menu(this); return true; }
         if(t.contains("设置")){ reply("设置打开了，先生。"); settings(); return true; }
@@ -968,7 +944,35 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if(t.contains("任务")){ taskDialog(); return true; }
         if(t.contains("文档")){ docDialog(); return true; }
         if(t.contains("文件")){ Lane5.handle(this,"我的文件"); return true; }
-        if(t.contains("选歌")){ pickSong(s); return true; }
+        return false;
+    }
+    /** 安静口令（上课/睡觉/吃饭）：先设安静再回复，Tts.quietReason 据此收声 */
+    boolean quietCmd(String t){
+        long now=System.currentTimeMillis();
+        if(t.contains("可以说话了")||t.contains("取消安静")||t.contains("退出安静")
+                ||t.contains("关掉安静")||t.contains("安静模式关")){
+            sp.edit().putLong("quietUntil",0).putLong("mealUntil",0).apply();
+            reply("好的，先生。声音恢复了，我照常陪您说话。"); return true; }
+        if(t.contains("关掉上课静音")||t.contains("上课可以出声")||t.contains("不用上课静音")){
+            sp.edit().putBoolean("quietClassHours",false).apply();
+            reply("记下了，先生。以后工作日上课时段我也照常出声；但勿扰和静音我还是会尊重，那是您亲手定的。想恢复就说「打开上课静音」。"); return true; }
+        if(t.contains("打开上课静音")||t.contains("上课别出声")){
+            sp.edit().putBoolean("quietClassHours",true).apply();
+            reply("好的，先生。工作日上课时段我只留文字、不主动出声；您喊我我还是会答，戴耳机也照常。"); return true; }
+        if(t.contains("明天")||t.contains("后天")||t.contains("日程")||t.contains("提醒")||t.contains("闹钟")) return false;
+        if(t.length()<=12&&(t.contains("我睡了")||t.contains("睡觉了")||t.contains("去睡觉")||t.contains("晚安"))){
+            Calendar c=Calendar.getInstance(); c.set(Calendar.HOUR_OF_DAY,7); c.set(Calendar.MINUTE,0);
+            c.set(Calendar.SECOND,0); c.set(Calendar.MILLISECOND,0);
+            if(c.getTimeInMillis()<=now) c.add(Calendar.DAY_OF_YEAR,1);
+            sp.edit().putLong("quietUntil",c.getTimeInMillis()).apply();
+            reply("晚安，先生。明早七点前我把声音收起来，提醒也只发静默通知，您安心睡。夜里醒了喊我，文字我都在；想出声就说「可以说话了」。"); return true; }
+        if(t.length()<=12&&(t.contains("上课了")||t.contains("上课模式")||t.contains("去上课")||t.contains("开会了")||t.contains("安静模式"))){
+            long mins=t.contains("安静模式")?120:t.contains("开会")?60:50;
+            sp.edit().putLong("quietUntil",now+mins*60000L).apply();
+            reply("好的，先生。接下来约"+mins+"分钟我不出声，话都写在屏幕上，提醒也只发静默通知。下课了说「可以说话了」我就回来。"); return true; }
+        if(t.length()<=12&&(t.contains("我在吃饭")||t.contains("吃饭模式")||t.contains("去吃饭了")||t.contains("吃饭去了"))){
+            sp.edit().putLong("mealUntil",now+45*60000L).apply();
+            reply("先生慢慢吃。接下来约45分钟我不主动出声打扰，提醒只震动不响铃；您喊我我再答，声音也放轻些。吃完说「可以说话了」即可。"); return true; }
         return false;
     }
     void ask(String s){ Agent.onUserTurn(this,s); sp.edit().putLong("lastActive",System.currentTimeMillis()).apply(); append("先生",s); saveHist("user",s); extractPref(s); detectEmotion(s);
@@ -976,8 +980,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if(s.equals("停")||s.contains("别说了")||s.contains("停一下")){ if(tts!=null)tts.stop(); append("景兆","好的，先生，我停下了。"); return; }
         if(voiceOpen(s)) return;
         String ag=Agent.handle(this,s); if(ag!=null){ if(!ag.isEmpty()) reply(ag); return; }
-        if(Lane1.handle(this,s)) return;
-        if(Lane2.handle(this,s)) return;
+        if(quietCmd(s)) return;
         if(isNavIntent(s)){ openNavTransition(()->{ if(!Nav.handle(this,s)) askAfterNav(s); }); return; }
         if(Nav.handle(this,s)) return;
         askAfterNav(s); }
@@ -990,15 +993,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             ||t.matches("^.+?怎么走$")
             ||(!t.contains("推荐")&&t.matches(".*(附近的|附近有|附近|周边的|周边).+?吗?$")); }
     void askAfterNav(String s){
-        if(Music.handle(this,s)) return;
         if(Lane3.handle(this,s)) return;
-        if(Lane4.handle(this,s)) return;
         if(Lane5.handle(this,s)) return;
         String dev=deviceCmd(s); if(dev!=null){ reply(dev); return; }
         if(handleReminder(s)) return;
         if(s.contains("换一个")||s.contains("换单")||s.contains("换一杯")||s.contains("换一份")){ recommend(true); return; }
         if(s.contains("推荐")&&(s.contains("喝")||s.contains("吃")||s.contains("附近")||s.contains("点什么"))){ recommend(false); return; }
-        if(s.contains("选歌")||s.contains("放首歌")||s.contains("放一首")||s.contains("听歌")||s.contains("来首")){ pickSong(s); return; }
         if(isTrip(s)){ tripPlan(s); return; }
         if(s.startsWith("生成文档")||s.startsWith("写文档")||s.startsWith("做文档")){ genDoc(s.replaceAll("^(生成文档|写文档|做文档)[:：]?","").trim()); return; }
         if(s.startsWith("任务")||s.contains("帮我重构")||s.contains("帮我部署")||s.contains("扫描一下")){ runTask(s); return; }
@@ -1010,12 +1010,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         case "疲惫":f="hue-rotate(180deg) brightness(1.1)";break; case "专注":f="hue-rotate(110deg)";break;
         default:f="none";}
         if(core!=null) core.evaluateJavascript("document.querySelectorAll('canvas').forEach(c=>c.style.filter='"+f+"')",null); }
-    void pickSong(String s){ int hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        String[][] pool={{"晴天","周杰伦"},{"夜曲","周杰伦"},{"起风了","买辣椒也用券"},{"光年之外","邓紫棋"},{"海阔天空","Beyond"},{"平凡之路","朴树"},{"稻香","周杰伦"},{"小幸运","田馥甄"}};
-        String[] pick=pool[Math.abs((int)(System.currentTimeMillis()/3600000)+hour)%pool.length];
-        String q=pick[0]+" "+pick[1];
-        reply("先生，这个时段我为您选了《"+pick[0]+"》— "+pick[1]+"。就在景兆里放，不跳出去。");
-        Music.pickAndPlay(this,q); }
     void streamAsk(String s){ final int myGen=++gen; coreState("thinking"); ttftMs=-1;
         String key=sp.getString("key",""), base=sp.getString("base","https://developer.amd.com.cn/radeon/api/v1"), model=sp.getString("model","DeepSeek-V4.1-Flash-1214");
         if(key.isEmpty()||sp.getBoolean("localMode",false)){ reply(localReply(s)); maybeContinue(); return; }
@@ -1187,7 +1181,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         lastStreamUiAt=System.currentTimeMillis();
         h.post(()->{ if(myGen==gen&&snap!=null&&!snap.isEmpty()) setLastChat(snap); }); }
     void setLastChat(String snap){ stopThinking(); setLastChatRaw(snap); }
-    void setLastChatRaw(String snap){ // Lane4 流式增量: 只替换锚点后的尾巴, 历史不整篇 setText 重排
+    void setLastChatRaw(String snap){ // 流式增量: 只替换锚点后的尾巴, 历史不整篇 setText 重排
         CharSequence cur=chat.getText();
         if(streamAnchor<0||streamAnchor>cur.length()){
             int idx=cur.toString().lastIndexOf("景兆：");
@@ -1384,7 +1378,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         try{ sr.startListening(i); }catch(Exception e){ endListen(); recordFallback(); } }
     void endListen(){ wave.setVisibility(View.INVISIBLE); micBtn.setText("\uD83C\uDFA4 语音"); coreState("idle"); }
     public void onRequestPermissionsResult(int rc,String[] perms,int[] res){ super.onRequestPermissionsResult(rc,perms,res);
-        Music.onPermissionResult(this,rc,res);
         if(rc==1) Voice.onMicPermissionResult(this,res); }
     protected void onResume(){ super.onResume(); Voice.onResumeCheck(this); startLightSensor(); }
     protected void onPause(){ Agent.stop(this); stopLightSensor(); super.onPause(); }
@@ -1538,7 +1531,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         .setPositiveButton("去设置",(d,w)->{sp.edit().putBoolean("onboarded",true).apply();settings();})
         .setNeutralButton("本地模式先用",(d,w)->{sp.edit().putBoolean("onboarded",true).putBoolean("localMode",true).apply();append("景兆","好的先生，先本地陪您。想接模型时去设置填 key 即可。");})
         .setNegativeButton("知道了",(d,w)->sp.edit().putBoolean("onboarded",true).apply())); }
-    void guide(){ hudShow(hud("景兆使用指南").setView(hudBody("【使用指南】\n· 说话：打字发送，或点语音说「嘿景兆」\n· 记忆：说「我喜欢…/记住…/提醒我…」自动记下\n· 设备指令：打开手电筒/关手电筒、打开微信/QQ/抖音/相机/设置、音量大一点/小一点、还剩多少电\n· 全息：点顶部「全息」横屏全屏核心，适合全息棱镜/投屏，再点任意处退出\n\n【部署指导】\n· 手机版：设置填 OpenAI 兼容 API 地址+key+模型即可，无需服务器\n· 低配手机：开本地兜底+省电模式\n· 自建后端：把 API 地址指向自己的 OpenAI 兼容服务（/v1/chat/completions），景兆即成开源壳\n· 声音：设置里调音调语速并试听\n· 行程：说「明天去学校然后去图书馆」生成任务卡\n· 推荐：先说「我常喝拿铁」，再说「附近推荐喝什么」，说「换一个」换单\n· 提醒：说「30分钟后提醒我喝水」\n· 文档：说「生成文档：周末计划」\n· 任务：点顶部「任务」或说「任务：扫描一下手机」\n\n【1.8 新功能】\n· 生活管家：天气/日程/闹钟/记账/购物清单，如「北京天气」「花了30吃饭」「本月账单」\n· 学习助手：翻译/查词/拍照识字/算一下/换算，如「翻译 hello」「算一下 (3+5)*2」\n· 娱乐：暂停音乐/下一首/讲个笑话/猜数字/成语接龙/生成壁纸\n· 手机管家：使用时长/清理缓存/开勿扰/亮度调到50%/截屏分享/手机状态\n· 智能增强：帮我规划周末学习/我的文件/搜一下 xxx/新闻简报\n\n【1.9 全App内】\n· 地图导航：说「导航去南昌西站」App内真实地图，搜索/路线/定位跟随/转向播报\n· 听歌：说「放首歌」App内音乐卡片播放（本地歌曲+免费电台）\n· 功能卡片：菜单第一项，天气/新闻/搜索等全在App内卡片打开\n· 语音：识别语言自动切换，不再报码12；没中文语音包自动在线出声\n【2.0】\n· 声音：内置离线中文男声模型随包打包，默认发声，不用联网不用语音包（设置可关）\n· 地图：红色粒子3D地图，拖动旋转双指缩放，搜索导航都在App内\n· 核心：拖动旋转、双指缩放、双击复位\n· 全息：右上角退出按钮/返回键/顶部下滑退出，左上角显示状态")).setPositiveButton("知道了",null)); }
+    void guide(){ hudShow(hud("景兆使用指南").setView(hudBody("【使用指南】\n· 说话：打字发送，或点语音说「嘿景兆」\n· 记忆：说「我喜欢…/记住…/提醒我…」自动记下\n· 设备指令：打开手电筒/关手电筒、打开微信/QQ/抖音/相机/设置、音量大一点/小一点、还剩多少电\n· 全息：点顶部「全息」横屏全屏核心，适合全息棱镜/投屏，再点任意处退出\n\n【部署指导】\n· 手机版：设置填 OpenAI 兼容 API 地址+key+模型即可，无需服务器\n· 低配手机：开本地兜底+省电模式\n· 自建后端：把 API 地址指向自己的 OpenAI 兼容服务（/v1/chat/completions），景兆即成开源壳\n· 声音：设置里调音调语速并试听\n· 行程：说「明天去学校然后去图书馆」生成任务卡\n· 推荐：先说「我常喝拿铁」，再说「附近推荐喝什么」，说「换一个」换单\n· 提醒：说「30分钟后提醒我喝水」\n· 文档：说「生成文档：周末计划」\n· 任务：点顶部「任务」或说「任务：扫描一下手机」\n\n【娱乐与增强】\n· 娱乐：暂停音乐/下一首/讲个笑话/猜数字/成语接龙/生成壁纸\n· 智能增强：帮我规划周末学习/我的文件/搜一下 xxx/新闻简报\n\n【全App内】\n· 地图导航：说「导航去南昌西站」App内真实地图，搜索/路线/定位跟随/转向播报\n· 功能卡片：菜单第一项，新闻/搜索等全在App内卡片打开\n· 语音：识别语言自动切换，不再报码12；没中文语音包自动在线出声\n【2.0】\n· 声音：内置离线中文男声模型随包打包，默认发声，不用联网不用语音包（设置可关）\n· 地图：红色粒子3D地图，拖动旋转双指缩放，搜索导航都在App内\n· 核心：拖动旋转、双指缩放、双击复位\n· 全息：右上角退出按钮/返回键/顶部下滑退出，左上角显示状态")).setPositiveButton("知道了",null)); }
     void apiInfo(){ hudShow(hud("API / 插件挂载").setView(hudBody("景兆是开源壳：所有智能来自您挂载的 API。\n\n挂载方式：设置里填任意 OpenAI 兼容接口\nPOST {地址}/chat/completions\nHeader: Authorization: Bearer <key>\nBody: {model, messages:[system管家人格+记忆+历史]}\n\n插件思路：在您的后端做工具层（查天气/日程/智能家居），把后端地址填进来，景兆负责 HUD、语音、记忆与人格，后端负责能力扩展。本地设备指令不走 API，手机直接执行。")).setPositiveButton("知道了",null)); }
     void toggleHolo(){ holo=!holo;
         if(holo){ setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
@@ -1566,7 +1559,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     public void onBackPressed(){ if(holo){ toggleHolo(); return; } super.onBackPressed(); }
     // 核心触摸: 只转核心内部相机(拖动惯性在 core 内), 绝不旋转/缩放 WebView 平面(那会倾斜成梯形)
     // 双指捏合 -> 核心相机距离; 双击 -> 弹簧复位+触感; 全息顶部下滑退出; 其余触摸原样交给核心
-    // Lane2/3 路径B: 核心触摸全部归 WebView/JS。原生只观察、永不消费(return false),
+    // 核心触摸全部归 WebView/JS。原生只观察、永不消费(return false),
     // 完整触摸流含 ACTION_POINTER_DOWN/双指 MOVE 原样放行, JS 自己做捏合缩放与双击 resetView+impulse。
     // 原生不再转发 zoomDelta(scaleDet 已停用, 否则与 JS 捏合双重缩放), 也不再转发双击 resetView。
     // 原生仅保留: DOWN 时禁止父容器拦截、全息顶部下滑退出侦测、第二指落下轻触感。

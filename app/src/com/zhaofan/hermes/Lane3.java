@@ -81,16 +81,16 @@ public class Lane3 {
         AudioManager am=(AudioManager)a.getSystemService(Context.AUDIO_SERVICE);
         if(am==null) return false;
         if(t.contains("暂停音乐")||t.contains("音乐暂停")||t.contains("暂停播放")||t.equals("暂停")){
-            if(!am.isMusicActive()){ a.reply("先生，我没检测到正在播放的音乐。要我为您选一首吗？说「选歌」就好。"); return true; }
+            if(!am.isMusicActive()){ a.reply("先生，我没检测到正在播放的音乐。先在手机音乐 App 里放一首，我就能替您暂停、切歌或调音量。"); return true; }
             dispatch(am,KeyEvent.KEYCODE_MEDIA_PAUSE);
             a.reply("已暂停，先生。想继续时说「继续播放」。"); return true; }
         if(t.contains("继续播放")||t.contains("恢复播放")||t.contains("播放音乐")||t.equals("播放")){
             dispatch(am,KeyEvent.KEYCODE_MEDIA_PLAY);
-            a.reply("已发送播放指令，先生。若没声音，多半是音乐应用还没选歌，说「选歌」我来打开。"); return true; }
+            a.reply("已发送播放指令，先生。若没声音，多半是手机音乐 App 还没在播放。"); return true; }
         if(t.contains("下一首")||t.contains("切歌")||t.contains("换首歌")){
             dispatch(am,KeyEvent.KEYCODE_MEDIA_NEXT);
             a.reply(am.isMusicActive()?"下一首，先生。"
-                :"已发送下一首指令，先生。若没反应，多半是音乐应用还没在放，说「选歌」我来打开。"); return true; }
+                :"已发送下一首指令，先生。若没反应，多半是手机音乐 App 还没在放。"); return true; }
         if(t.contains("上一首")){
             dispatch(am,KeyEvent.KEYCODE_MEDIA_PREVIOUS);
             a.reply(am.isMusicActive()?"上一首，先生。"

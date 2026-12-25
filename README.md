@@ -1,6 +1,6 @@
 # 景兆 HERMES 管家 App 2.8
 
-原生 Java Android 工程（`com.zhaofan.hermes`），VIZOR 玻璃莫比乌斯核心与原生 HUD、内置离线中文语音、全控无障碍、导航、音乐、记忆与智能体对话。
+原生 Java Android 工程（`com.zhaofan.hermes`），VIZOR 玻璃莫比乌斯核心与原生 HUD、内置离线中文语音、全控无障碍、导航、记忆与智能体对话。
 
 核心 UI 与语音方案基于原作者资产：[vizor-hermes-suite](https://github.com/sjq148632-ai/vizor-hermes-suite)（MIT，见 `app/assets/VIZOR-LICENSE.txt`）。
 
@@ -29,7 +29,7 @@ bash app/build.sh
 | 热词纠错 | `app/assets/hotwords.json` | 原作者 `jingzhao-voice` 的 `exact` 词表（景兆 / Hermes / VIZOR / MiniMax 等） |
 | 云音色预设 | `speech-2.8-turbo` · `male-qn-jingying` · speed 1.12 · pitch 0 | 与原套件 `hermes-voice.example.yaml` 一致；设置里填 MiniMax key 即优先流式播放 |
 
-本机若放入更高精度的 `vits-zh-hf-fanchen-C.onnx` 或 transducer 三件套（`encoder/decoder/joiner.int8.onnx`），代码自动优先使用，无需改配置。可选音效与音乐放 `app/assets/sfx/`、`app/assets/music/`（缺失时静音降级）；中文正文字体可放 `app/assets/fonts/NotoSansSC.ttf`。
+本机若放入更高精度的 `vits-zh-hf-fanchen-C.onnx` 或 transducer 三件套（`encoder/decoder/joiner.int8.onnx`），代码自动优先使用，无需改配置。中文正文字体可放 `app/assets/fonts/NotoSansSC.ttf`。
 
 ## 1:1 还原与修复
 
@@ -41,13 +41,15 @@ bash app/build.sh
 - 导航 `nav.html` 流畅度优化：标签刷新由 260–650ms 改为与手势同帧（拖动 60fps）、`translate3d` GPU 合成层、轻量描边替代 8 层阴影、预排序标签布局与缓存 DOM 写入、放宽自适应降级避免重建闪烁。
 - 修复流式对话线程可见性、HTTP 连接/Reader 泄漏，补齐流式 `usage.total_tokens` 统计，修复 `app/build.sh` 个人路径硬编码。
 
-## 仓库精简（2.8）
+## 功能精简（2.8）
 
-仅保留 Android 工程本体，已移除与本 App 运行无关的原项目遗留：
+按使用频率移除了平常用不上的功能及其入口（主菜单、功能卡片墙、使用指南、系统提示词均已同步清理）：
 
-- 根目录 Web 后端 / 前端 / 原型 / 文档：`backend/`、`frontend/`、`core-proto-A/B/C.html`、`core-spec.md`、`deploy-altare.md`、`.env.example`、`run.sh`、`test_api.py`
-- 未被引用的资产：`app/assets/classifier/`、`app/assets/vizor-mark-light.svg`
-- 未调用的死代码：`MainActivity.speechLevel` / `chipRow` / `sideL` / `sideR`、`Cards.enter`、`Agent.cancelSilenceWatch`
+- 移除模块：生活管家（`Lane1.java`：天气/记账/购物清单/日程/闹钟）、学习助手（`Lane2.java`：拍照识字 OCR/词典/计算/换算）、手机管家（`Lane4.java`：使用时长/清缓存/勿扰/亮度/截屏/状态）、音乐电台（`Music.java`：SomaFM 电台/本地歌曲/音乐卡片）
+- 保留迁移：安静口令（我睡了/上课了/在吃饭/可以说话了）迁入 `MainActivity.quietCmd`；出门简报天气工具（`getJson`/`wmo`）迁入 `Agent`
+- 移除空转功能：环境音效（依赖缺失的 `assets/sfx/ambient.wav`，点击必报错）、开机提示音 `playSfx`（`sfx/` 缺失从未生效）、无用权限 `READ_MEDIA_AUDIO`
+- 清理死代码：`MainActivity.speechLevel` / `chipRow` / `sideL` / `sideR`、`Cards.enter`、`Agent.cancelSilenceWatch`
+- 保留功能：功能卡片、智能体全控、地图导航、娱乐（系统音乐控制/游戏/壁纸）、智能增强、行程规划、生活推荐、任务入口、生成文档、连续对话、唤醒词、主动关心、全息模式、核心色阶、休眠时钟、遥测台、设置、使用指南
 
 ## 智能体接入
 

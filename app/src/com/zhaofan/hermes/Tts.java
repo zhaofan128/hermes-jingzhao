@@ -35,7 +35,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 景兆语音播报兜底（Lane4：声音必响）。
+ * 景兆语音播报兜底（声音必响）。
  *
  * 策略链（speak 返回 true = 已接管播报，false = 集成方走原路）：
  *   1. 用户配了云音色（sp ttsBase+ttsKey）→ 本类流式云 TTS 优先（2.6）：
@@ -203,7 +203,7 @@ public class Tts {
     // 不是先生刚喊的（主动关心/开机问候/异步结果回来），在深夜、上课、吃饭、
     // 息屏时只留文字，绝不突然出声。勿扰/静音/震动是先生亲手定的规矩，
     // 任何播报都尊重——除非戴着耳机，声音只进先生耳朵，不吵旁人。
-    // 手动开关在 Lane1：「我睡了」「上课了」「安静模式」「我在吃饭」
+    // 手动开关在 MainActivity.quietCmd：「我睡了」「上课了」「安静模式」「我在吃饭」
     // 「可以说话了」「关掉上课静音」。
 
     static final int REMIND_NORMAL = 0, REMIND_VIBE = 1, REMIND_SILENT = 2;
@@ -381,7 +381,7 @@ public class Tts {
     }
 
     /**
-     * 提醒该怎么响（ReminderReceiver 触发时用，Lane1 设日程时预告用）：
+     * 提醒该怎么响（ReminderReceiver 触发时用）：
      * 深夜静默（吃药/闹钟类紧急的只震动）、上课/饭点/震动模式只震动不响铃、
      * 勿扰/静音/手动安静一律静默，其余白天正常提示音。
      * at 在未来时只能按时段预判，勿扰/静音以触发那一刻为准。

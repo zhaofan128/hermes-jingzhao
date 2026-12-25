@@ -32,8 +32,7 @@ import android.widget.Toast;
 //   showWeb() App 内 WebView 卡片打开网页（搜索结果/新闻原文），拦截一切外跳 scheme
 //   card()    可复用的 HUD 卡片组件（卡片墙/列表行都用它）
 //   menu()    功能卡片墙入口，点卡片在 App 内打开对应功能
-// 依赖同包 MainActivity 的 hud()/hudShow()/btn()/tv()/dp()/h/sp 与 Lane1-5 现有入口；
-// 地图/音乐分别调用 Nav.open(MainActivity,String) / Music.open(MainActivity)（其他 lane 新建）。
+// 依赖同包 MainActivity 的 hud()/hudShow()/btn()/tv()/dp()/h/sp 与 Lane3/Lane5 现有入口。
 public class Cards {
 
     // ================= 入场动画 (Lane5) =================
@@ -359,27 +358,19 @@ public class Cards {
 
     /**
      * 功能卡片墙（两列网格，可滚动）：点卡片在 App 内打开对应功能，不跳第三方。
-     * 天气/账单/日程/购物走 Lane1 现有 dialog 入口，新闻/搜索/文件/计划走 Lane5，
-     * 行程走 MainActivity.tripDialog，学习/娱乐/手机走 Lane2/3/4 菜单，
-     * 音乐 Music.open(a)，地图先问去向再 Nav.open(a, 去向)。
+     * 新闻/搜索/文件/计划走 Lane5，行程走 MainActivity.tripDialog，
+     * 娱乐走 Lane3 菜单，地图先问去向再 Nav.open(a, 去向)。
      */
     public static void menu(final MainActivity a) {
         if (a == null) return;
         runOnUi(a, () -> {
             // {标题, 说明}，顺序即墙面顺序；动作在 action() 里按下标分发
             final String[][] defs = {
-                    {"天气卡", "今日与未来三天"},
                     {"新闻卡", "今日简报，原文 App 内读"},
                     {"行程卡", "规划路线与站点"},
-                    {"音乐卡", "App 内选歌播放"},
                     {"地图卡", "查地点，规划去向"},
-                    {"账单卡", "本月收支汇总"},
-                    {"日程卡", "查看与添加日程"},
                     {"搜索卡", "网页搜索，结果 App 内开"},
-                    {"购物卡", "清单勾选"},
-                    {"学习卡", "翻译 · 查词 · 识字 · 计算"},
                     {"娱乐卡", "笑话 · 游戏 · 壁纸"},
-                    {"手机卡", "使用时长 · 缓存 · 勿扰 · 亮度"},
                     {"文件卡", "我的文件与预览"},
                     {"计划卡", "目标拆步与进度"},
             };
@@ -444,20 +435,13 @@ public class Cards {
 
     private static void action(final MainActivity a, int idx) {
         switch (idx) {
-            case 0: Lane1.weather(a, a.sp.getString("city", "南昌"), true); break;
-            case 1: Lane5.news(a); break;
-            case 2: a.tripDialog(); break;
-            case 3: Music.open(a); break;
-            case 4: mapPrompt(a); break;
-            case 5: Lane1.ledgerDialog(a); break;
-            case 6: Lane1.scheduleDialog(a); break;
-            case 7: Lane5.searchDialog(a); break;
-            case 8: Lane1.shoppingDialog(a); break;
-            case 9: Lane2.menu(a); break;
-            case 10: Lane3.menu(a); break;
-            case 11: Lane4.menu(a); break;
-            case 12: Lane5.files(a); break;
-            case 13: Lane5.showProgress(a, true); break;
+            case 0: Lane5.news(a); break;
+            case 1: a.tripDialog(); break;
+            case 2: mapPrompt(a); break;
+            case 3: Lane5.searchDialog(a); break;
+            case 4: Lane3.menu(a); break;
+            case 5: Lane5.files(a); break;
+            case 6: Lane5.showProgress(a, true); break;
             default: break;
         }
     }
