@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.zhaofan.hermes">
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.VIBRATE"/>
+ <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+ <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
+ <uses-permission android:name="android.permission.SET_WALLPAPER"/>
+ <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
+ <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
+ <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+ <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+ <uses-permission android:name="android.permission.CAMERA"/>
+ <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
+ <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+ <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+ <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+ <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+ <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+ <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
+ <uses-permission android:name="android.permission.BODY_SENSORS"/>
+ <uses-permission android:name="android.permission.BIND_WALLPAPER"/>
+ <uses-feature android:name="android.hardware.camera.flash" android:required="false"/>
+ <queries>
+  <intent><action android:name="android.speech.RecognitionService"/></intent>
+  <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+  <package android:name="com.netease.cloudmusic"/><package android:name="com.tencent.qqmusic"/>
+  <package android:name="com.tencent.mm"/><package android:name="com.tencent.mobileqq"/>
+  <package android:name="com.ss.android.ugc.aweme"/><package android:name="tv.danmaku.bili"/>
+  <package android:name="com.eg.android.AlipayGphone"/><package android:name="com.taobao.taobao"/>
+ </queries>
+ <application android:label="景兆 HERMES" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.NoActionBar">
+  <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity>
+   <receiver android:name=".ReminderReceiver" android:exported="false"/>
+  <service android:name=".AgentService" android:exported="true" android:label="景兆全控"
+   android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+   <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+   <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility"/>
+  </service>
+  <service android:name=".CoreWallpaper" android:exported="true" android:label="景兆核心"
+   android:permission="android.permission.BIND_WALLPAPER">
+   <intent-filter><action android:name="android.service.wallpaper.WallpaperService"/></intent-filter>
+   <meta-data android:name="android.service.wallpaper" android:resource="@xml/wallpaper"/>
+  </service>
+  <receiver android:name=".HermesWidget" android:exported="true" android:label="景兆 HERMES">
+   <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+   <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info"/>
+  </receiver>
+ </application>
+</manifest>

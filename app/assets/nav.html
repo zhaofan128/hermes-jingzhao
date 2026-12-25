@@ -1,0 +1,2035 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>地图导航 · 景兆</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;width:100%;height:100%;height:100dvh;background:#030101;color:#E8D5CF;
+    font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
+  #gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;background:#030101}
+  #plabels{pointer-events:none}
+  #glfail{position:fixed;inset:0;display:none;align-items:center;justify-content:center;text-align:center;
+    padding:32px;color:#FFB3A6;font-size:15px;line-height:1.7;z-index:5}
+  .panel{position:fixed;left:8px;right:8px;z-index:20;background:rgba(20,4,5,.9);
+    border:1px solid rgba(255,59,42,.55);border-radius:16px;
+    box-shadow:0 6px 24px rgba(0,0,0,.55),0 0 18px rgba(232,20,30,.18);padding:9px 10px}
+  #top{top:calc(8px + env(safe-area-inset-top))}
+  .row{display:flex;gap:8px;align-items:center}
+  .row+.row{margin-top:8px}
+  /* 真人手: 所有可点控件 >=48px 高(开车/走路/戴手套单手), 彼此留 8px 防误触 */
+  #q{flex:1 1 auto;min-width:0;min-height:50px;background:rgba(10,2,3,.94);border:1px solid rgba(255,59,42,.6);
+    border-radius:25px;color:#FFF3EC;font-size:16px;padding:11px 15px;outline:none}
+  #q::placeholder{color:#D89A8A}
+  #q:disabled{opacity:.45}
+  button{flex:0 0 auto;min-height:48px;min-width:48px;background:rgba(58,10,8,.78);border:1px solid rgba(255,59,42,.6);color:#FFD9CE;
+    border-radius:24px;font-size:15px;padding:11px 15px;cursor:pointer;white-space:nowrap;line-height:1.2}
+  button:active{background:rgba(255,59,42,.45)}
+  button.on{background:rgba(255,59,42,.5);color:#fff;border-color:#FF6A52}
+  button.primary{background:rgba(232,20,30,.62);color:#fff;border-color:#FF6A52;font-weight:700}
+  button:disabled{opacity:.4}
+  #closeBtn{margin-left:2px}
+  .seg{display:flex;flex:0 0 auto;border:1px solid rgba(255,59,42,.6);border-radius:24px;overflow:hidden}
+  .seg button{border:none;border-radius:0;padding:11px 17px;background:transparent}
+  .seg button.on{background:rgba(255,59,42,.55);color:#fff}
+  #ctrlRow{flex-wrap:wrap}
+  #navBtn{flex:1 1 128px;margin-left:auto;min-height:54px;font-size:17px}
+  #bright{flex:1;height:40px;accent-color:#ff3b2a;min-width:70px}
+  #bright::-webkit-slider-thumb{width:30px;height:30px}
+  /* 导航中=驾驶/步行专注模式: 藏搜索与亮度行防分心误触, 只留大按钮 */
+  body.navigating #searchRow,body.navigating #brightRow,
+  body.navigating .seg,body.navigating #locBtn{display:none}
+  body.navigating #guide{font-size:31px}
+  body.navigating #pill{top:calc(92px + env(safe-area-inset-top))}
+  body.navigating #bottom{padding:12px 15px}
+  #tapConfirm{position:fixed;left:8px;right:8px;bottom:calc(112px + env(safe-area-inset-bottom));z-index:30;
+    display:none;gap:10px;align-items:center;background:rgba(24,4,5,.96);border:1px solid #FF6A52;
+    border-radius:16px;padding:10px 12px;box-shadow:0 8px 28px rgba(0,0,0,.65)}
+  #tapConfirm span{flex:1;font-size:15px;color:#FFE9E4}
+  #tapGo{min-height:54px;font-size:16px}
+  #tapCancel{min-height:54px}
+  #results{margin-top:7px;max-height:34dvh;overflow-y:auto;display:none;touch-action:pan-y}
+  .res{min-height:58px;padding:12px 8px;border-top:1px solid rgba(255,59,42,.25);cursor:pointer}
+  .res:active{background:rgba(255,59,42,.2)}
+  .res b{font-size:16px;color:#FFF3EC;font-weight:700}
+  .res .d{color:#FFB3A6;font-size:13px;margin-left:6px}
+  .res span{display:block;font-size:12px;color:#E0AA9C;margin-top:3px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #bottom{bottom:calc(8px + env(safe-area-inset-bottom));padding:9px 13px;
+    max-height:40dvh;overflow-y:auto;touch-action:pan-y}
+  #guide{display:none;font-size:27px;font-weight:800;color:#FFF6F0;text-shadow:0 1px 6px rgba(0,0,0,.9);line-height:1.35;margin:1px 0}
+  #guide small{display:block;font-size:14px;font-weight:500;color:#FFC9BC;margin-top:3px}
+  #summary{font-size:16px;font-weight:700;color:#FFF3EC;margin-top:1px;display:none}
+  #summary span{color:#FFD27A}
+  #status{font-size:13px;color:#F0B8A8;line-height:1.55;margin-top:2px}
+  #stepsHead{display:none;min-height:44px;padding:11px 2px;font-size:14px;color:#FFB3A6;margin-top:4px;cursor:pointer}
+  #steps{display:none;margin-top:5px}
+  .step{display:flex;gap:10px;padding:6px 2px;border-top:1px solid rgba(255,59,42,.16);font-size:13px}
+  .step .n{color:#FF6A42;font-weight:700;min-width:20px;text-align:right}
+  .step .d{margin-left:auto;color:#D99A8C;white-space:nowrap;font-size:12px}
+  #attr{font-size:9px;color:#8A5A50;margin-top:6px}
+  #zoom{position:fixed;right:10px;top:50%;transform:translateY(-50%);z-index:15;
+    display:flex;flex-direction:column;gap:8px}
+  #zoom button{width:54px;height:54px;min-height:54px;border-radius:50%;font-size:21px;padding:0;
+    background:rgba(20,4,5,.92)}
+  #pill{position:fixed;left:50%;transform:translateX(-50%);top:calc(198px + env(safe-area-inset-top));
+    z-index:25;max-width:90vw;background:rgba(20,4,5,.94);border:1px solid rgba(255,106,82,.7);
+    color:#FFE9E4;border-radius:18px;font-size:13px;padding:8px 14px;display:none;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+  .plbl{position:fixed;left:0;top:0;z-index:11;pointer-events:none;transform:translate(-50%,-50%);
+    color:#FFF3EC;font-size:14px;font-weight:700;letter-spacing:.6px;white-space:nowrap;display:none;
+    padding:2px 8px;border-radius:10px;background:rgba(12,2,3,.62);border:1px solid rgba(255,120,90,.35);
+    text-shadow:2px 0 0 #200404,-2px 0 0 #200404,0 2px 0 #200404,0 -2px 0 #200404,1px 1px 0 #200404,-1px -1px 0 #200404,0 0 4px rgba(180,20,25,.55)}
+  .plbl .ic{color:#FFD27A;margin-right:4px;font-weight:800}
+  .plbl.road{color:#FFD9C9;font-size:13px;font-weight:700;background:rgba(12,2,3,.45);border:none;padding:1px 6px}
+  .plbl.area{color:#BDEBFF;font-size:19px;font-weight:800;letter-spacing:2px;background:rgba(4,10,18,.55);border-color:rgba(140,230,255,.4)}
+  .plbl.area.t2{font-size:16px}.plbl.area.t3{font-size:14px;letter-spacing:1px}
+  .plbl.building{font-size:13px;color:#FFE3B8}
+  /* 真实路况图例: 只在填了百度 AK 且拿到数据后出现, 没 key 绝不显示任何路况 */
+  #trafficNote{position:fixed;left:10px;bottom:calc(122px + env(safe-area-inset-bottom));z-index:14;
+    background:rgba(12,2,3,.82);border:1px solid rgba(255,120,90,.4);border-radius:12px;
+    color:#FFC9BC;font-size:11px;padding:7px 10px;display:none;cursor:pointer;max-width:92vw}
+  #trafficNote b{font-weight:700}
+  #akPanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:40;
+    width:min(430px,92vw);display:none;background:rgba(20,4,5,.97);
+    border:1px solid rgba(255,106,82,.75);border-radius:18px;padding:16px;
+    box-shadow:0 12px 40px rgba(0,0,0,.7)}
+  #akPanel h3{margin:0 0 8px;font-size:17px;color:#FFF3EC}
+  #akPanel p{margin:0 0 10px;font-size:13px;line-height:1.65;color:#F0B8A8}
+  #akInput{width:100%;min-height:50px;background:rgba(10,2,3,.94);
+    border:1px solid rgba(255,59,42,.6);border-radius:14px;color:#FFF3EC;
+    font-size:15px;padding:11px 13px;outline:none;margin-bottom:10px}
+  #akPanel .row{flex-wrap:wrap}
+  /* 夜间: 面板/按钮/标签一起压暗防眩光(旧版只压粒子, 面板照样刺眼); 引导字保持可读 */
+  body.night .panel{background:rgba(8,1,2,.95);border-color:rgba(170,45,32,.4);box-shadow:0 4px 16px rgba(0,0,0,.7)}
+  body.night button{background:rgba(34,7,6,.72);color:#D8AFA2;border-color:rgba(200,60,42,.45)}
+  body.night button.primary{background:rgba(150,16,20,.62)}
+  body.night #q{background:rgba(6,1,2,.95);color:#E8CFC6}
+  body.night .plbl{background:rgba(8,1,2,.78);color:#E8CFC6}
+  body.night #guide{color:#F5E2D8}
+  body.night #status{color:#C99A8C}
+  /* 强光/日光: 面板近不透明、文字纯白黄、边框提亮, 粒子由 JS 提亮; 仍是红黑赛博风 */
+  body.sun .panel{background:rgba(12,2,3,.97);border-color:#FF6A52;border-width:1.5px}
+  body.sun button{background:rgba(52,8,7,.96);color:#FFF3EC;border-color:#FF8A70}
+  body.sun button.on,body.sun button.primary{background:#C2161D;color:#fff}
+  body.sun #q{background:#0A0203;color:#fff;border-color:#FF8A70}
+  body.sun #guide{color:#fff}
+  body.sun #guide small,body.sun #status{color:#FFD9CE}
+  body.sun .plbl{background:rgba(8,1,2,.88);color:#fff;font-size:15px}
+  body.sun .plbl.road{font-size:14px;background:rgba(8,1,2,.8)}
+  @media (max-height:500px){#trafficNote{display:none}}
+  .lbl{position:fixed;left:0;top:0;z-index:12;pointer-events:none;transform:translate(-50%,-140%);
+    background:rgba(20,4,5,.88);border:1px solid rgba(255,210,122,.7);color:#FFD27A;border-radius:12px;
+    font-size:11px;padding:3px 9px;white-space:nowrap;max-width:46vw;overflow:hidden;text-overflow:ellipsis;
+    display:none}
+  #lblMe{border-color:rgba(140,220,255,.8);color:#C4E4FF}
+  #bottom,#results{scrollbar-width:none}
+  #bottom::-webkit-scrollbar,#results::-webkit-scrollbar{display:none}
+  @media (max-height:500px){
+    #bottom{max-height:34dvh;right:auto;width:min(520px,68vw)}
+    #zoom{top:auto;bottom:calc(10px + env(safe-area-inset-bottom));transform:none}
+    #zoom button{width:48px;height:48px;min-height:48px;font-size:18px}
+    body.navigating #top{right:auto;width:min(560px,72vw)}
+    #results{max-height:42dvh}
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="glfail">先生，这台设备的 WebView 没能启动 WebGL，红色粒子地图画不出来。<br>搜索和路线接口还在，但地图画面需要 WebGL 支持。</div>
+<div id="pill"></div>
+<div id="plabels"></div>
+<div id="trafficNote" title="点这里改百度 AK"></div>
+<div class="lbl" id="lblMe">我</div>
+<div class="lbl" id="lblDest"></div>
+<div class="lbl" id="lblDef">默认起点</div>
+
+<div class="panel" id="top">
+  <div class="row" id="searchRow">
+    <input id="q" type="text" placeholder="搜全国任意目的地，如：北京南站" autocomplete="off" enterkeyhint="search">
+    <button id="searchBtn" class="primary">搜索</button>
+    <button id="closeBtn">关闭</button>
+  </div>
+  <div class="row" id="ctrlRow">
+    <div class="seg">
+      <button id="modeFoot" class="on">步行</button>
+      <button id="modeCar">驾车</button>
+    </div>
+    <button id="followBtn">跟随</button>
+    <button id="locBtn">定位</button>
+    <button id="muteBtn" aria-label="语音播报开关">播报·开</button>
+    <button id="navBtn" class="primary" disabled>开始导航</button>
+  </div>
+  <div class="row" id="brightRow"><span style="font-size:13px;color:#E0AA9C;white-space:nowrap">亮度</span><input id="bright" type="range" min="15" max="100" value="72"><button id="nightBtn" class="on">光线·自动</button><button id="trafficBtn">路况·未设置</button></div>
+  <div id="results"></div>
+</div>
+
+<div id="zoom">
+  <button id="zin" aria-label="放大">+</button>
+  <button id="zout" aria-label="缩小">−</button>
+  <button id="znorth" aria-label="回正北方" style="font-size:13px">北</button>
+</div>
+
+<div id="akPanel">
+  <h3>真实路况（百度）</h3>
+  <p>填百度地图开放平台的 AK 后，地图按分钟级拉真实路况三色（畅通/缓行/拥堵），浏览时 60 秒刷新、导航中 30 秒刷新，会消耗您的百度配额。没填 AK 就不显示路况，绝不拿假车流糊弄。AK 只存在这台手机里。百度个人认证的免费额度与实名要求以百度开放平台为准。</p>
+  <input id="akInput" type="password" placeholder="粘贴百度 AK" autocomplete="off">
+  <div class="row">
+    <button id="akSave" class="primary">保存并开启</button>
+    <button id="akClear">清除 AK</button>
+    <button id="akClose">关闭</button>
+  </div>
+</div>
+
+<div id="tapConfirm"><span>去这个点？</span><button id="tapCancel">取消</button><button id="tapGo" class="primary">去这里</button></div>
+
+<div class="panel" id="bottom">
+  <div id="guide"></div>
+  <div id="summary"></div>
+  <div id="status">未定位：起点暂用默认位置，定位成功后自动换成您的位置；全国任意地区拖动即可按需加载粒子地图。单指拖动平移，双指捏合缩放/旋转，双击放大，点地图选目的地会先确认防误触。</div>
+  <div id="stepsHead">转向步骤 ▾</div>
+  <div id="steps"></div>
+  <div id="attr">红色粒子由 OpenStreetMap 真实道路/建筑轮廓生成 · © OpenStreetMap contributors · 路线 OSRM · 搜索 Nominatim · 真实路况为可选百度 AK（没填不显示）</div>
+</div>
+
+<script>
+"use strict";
+/* ===== 景兆红色粒子 3D 地图 =====
+   真实 OSM 数据: Overpass 拉道路/建筑轮廓 -> 本地切平面投影(米) -> WebGL 点云
+   桥接接口与旧版兼容: Bridge.speak/announce/close/requestLocation/search/route
+   新增: Bridge.overpass(s,w,n,e,buildings,id) -> window.onNativeOverpass(id,json)
+   原生回调: initNav / onNativeLocation / onNativeLocStatus / onNativeSearch / onNativeRoute */
+var DEF={lat:28.682,lon:115.858};
+var myPos=null, dest=null;
+var mode="foot", follow=false, navigating=false;
+var routeCoords=[], steps=[], nextIdx=1, announced={};
+var routeFromDefault=false, routeTotal={dist:0,dur:0}, lastReplan=0, announcedKey="";
+var reqSeq=0, pendingSearch={}, pendingRoute={}, pendingOverpass={};
+var searchResults=[];
+
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
+  return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function setStatus(t){$("status").textContent=t}
+function startPos(){return myPos||DEF}
+function fmtDist(m){if(m<1000)return Math.round(m)+" 米";return (m/1000).toFixed(m<10000?1:0)+" 公里"}
+function fmtDur(s){s=Math.round(s);if(s<60)return s+" 秒";var m=Math.round(s/60);
+  if(m<60)return m+" 分钟";return Math.floor(m/60)+" 小时 "+(m%60)+" 分钟"}
+function hav(a,b){var R=6371000,dLa=(b.lat-a.lat)*Math.PI/180,dLo=(b.lon-a.lon)*Math.PI/180;
+  var x=Math.sin(dLa/2)*Math.sin(dLa/2)+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)
+        *Math.sin(dLo/2)*Math.sin(dLo/2);
+  return 2*R*Math.asin(Math.sqrt(x))}
+/* 语音不吵: 静音开关(持久) + 同句 15 秒去重 + 非关键播报最小间隔 3.5 秒(关键句可插队) */
+var muted=false;
+try{muted=localStorage.getItem("jzNavMute")==="1"}catch(e){}
+var lastSpeakAt=0,lastSpeakText="";
+function speak(t,critical){
+  if(muted||!t)return;
+  var now=Date.now();
+  if(t===lastSpeakText&&now-lastSpeakAt<15000)return;
+  if(!critical&&now-lastSpeakAt<3500)return;
+  lastSpeakAt=now;lastSpeakText=t;
+  if(window.Bridge&&Bridge.speak)Bridge.speak(t);
+}
+function announce(t){ /* 重要信息: 静音时只写聊天不发声 */
+  if(muted){if(window.Bridge&&Bridge.note)Bridge.note(t);return}
+  lastSpeakAt=Date.now();lastSpeakText=t;
+  if(window.Bridge&&Bridge.announce)Bridge.announce(t);else speak(t,true);
+}
+function syncMuteUI(){var b=$("muteBtn");if(b){b.textContent=muted?"播报·关":"播报·开";b.className=muted?"":"on"}}
+function notifyNavState(){ /* 原生据此: 导航中保持亮屏 + 按步行/驾车调 GPS 频率省电 */
+  if(window.Bridge&&Bridge.setNavState)Bridge.setNavState(!!navigating,mode);
+  if(typeof scheduleTraffic==="function"&&trafficOn)scheduleTraffic(null); /* 导航30s/浏览60s */
+}
+var pillTimer=0;
+function pill(t,sticky){
+  var p=$("pill");
+  if(!t){p.style.display="none";return}
+  p.textContent=t;p.style.display="block";
+  if(pillTimer)clearTimeout(pillTimer);
+  if(!sticky)pillTimer=setTimeout(function(){p.style.display="none"},4200);
+}
+
+/* ---------- 本地切平面投影: x=东(米) y=高 z=南(米), 原点可重定位 ---------- */
+var origin={lat:DEF.lat,lon:DEF.lon};
+function kx(){return 111320*Math.cos(origin.lat*Math.PI/180)}
+var KY=110960;
+function toLocal(lat,lon){return{x:(lon-origin.lon)*kx(),z:-(lat-origin.lat)*KY}}
+function toLatLon(x,z){return{lat:origin.lat-z/KY,lon:origin.lon+x/kx()}}
+
+/* ---------- 相机 ---------- */
+var cam={tx:0,tz:0,yaw:0,pitch:0.88,dist:1350};
+try{var _qs=new URLSearchParams(location.search);
+ if(_qs.get("lat")&&_qs.get("lon")){origin={lat:+_qs.get("lat"),lon:+_qs.get("lon")};DEF={lat:origin.lat,lon:origin.lon}}
+ if(_qs.get("dist"))cam.dist=+_qs.get("dist");
+ if(_qs.get("pitch"))cam.pitch=+_qs.get("pitch");
+ if(_qs.get("yaw"))cam.yaw=+_qs.get("yaw");}catch(e){}   // 目标点(本地米)/方位/俯仰/距离
+var FOV=58*Math.PI/180;
+function clampCam(){
+  cam.pitch=Math.max(0.14,Math.min(1.38,cam.pitch));
+  cam.dist=Math.max(170,Math.min(9000,cam.dist));
+}
+function camEye(){
+  var cp=Math.cos(cam.pitch);
+  return{x:cam.tx+cam.dist*Math.sin(cam.yaw)*cp,
+         y:cam.dist*Math.sin(cam.pitch),
+         z:cam.tz+cam.dist*Math.cos(cam.yaw)*cp};
+}
+function centerLatLon(){return toLatLon(cam.tx,cam.tz)}
+function centerOn(lat,lon,dist){
+  var p=toLocal(lat,lon);cam.tx=p.x;cam.tz=p.z;
+  if(dist)cam.dist=dist;
+  clampCam();scheduleLoad();
+}
+function fitLatLons(list,minDist){
+  if(!list||!list.length)return;
+  var minX=1e18,maxX=-1e18,minZ=1e18,maxZ=-1e18;
+  list.forEach(function(c){var p=toLocal(c.lat,c.lon);
+    if(p.x<minX)minX=p.x;if(p.x>maxX)maxX=p.x;if(p.z<minZ)minZ=p.z;if(p.z>maxZ)maxZ=p.z});
+  cam.tx=(minX+maxX)/2;cam.tz=(minZ+maxZ)/2;
+  var asp=viewW/Math.max(1,viewH),t=Math.tan(FOV/2);
+  var needX=(maxX-minX)/2/(t*asp);
+  var needZ=(maxZ-minZ)/2/(t*Math.max(0.35,Math.sin(cam.pitch)));
+  cam.dist=Math.max(minDist||620,Math.max(needX,needZ,140)*1.28);
+  clampCam();
+  /* 上下悬浮面板占屏, 目标点向相机侧移一点让路线落在面板之间的可视带 */
+  cam.tx+=Math.sin(cam.yaw)*cam.dist*0.10;
+  cam.tz+=Math.cos(cam.yaw)*cam.dist*0.10;
+  scheduleLoad();
+}
+
+/* ---------- 矩阵(列主序) ---------- */
+function matPerspective(fov,asp,near,far){
+  var f=1/Math.tan(fov/2),m=new Float64Array(16);
+  m[0]=f/asp;m[5]=f;m[10]=(far+near)/(near-far);m[11]=-1;m[14]=2*far*near/(near-far);
+  return m;
+}
+function norm3(x,y,z){var l=Math.sqrt(x*x+y*y+z*z)||1;return[x/l,y/l,z/l]}
+function matLookAt(e,t){
+  var zx=e.x-t.x,zy=e.y-0,zz=e.z-t.z;var z=norm3(zx,zy,zz);
+  var x=norm3(z[2],0,-z[0]);                    // cross(up(0,1,0),z) 化简
+  if(Math.abs(z[1])>0.999)x=[1,0,0];
+  var y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]];
+  var m=new Float64Array(16);
+  m[0]=x[0];m[4]=x[1];m[8]=x[2];
+  m[1]=y[0];m[5]=y[1];m[9]=y[2];
+  m[2]=z[0];m[6]=z[1];m[10]=z[2];
+  m[12]=-(x[0]*e.x+x[1]*e.y+x[2]*e.z);
+  m[13]=-(y[0]*e.x+y[1]*e.y+y[2]*e.z);
+  m[14]=-(z[0]*e.x+z[1]*e.y+z[2]*e.z);
+  m[15]=1;return m;
+}
+function matMul(a,b){
+  var o=new Float64Array(16);
+  for(var c=0;c<4;c++)for(var r=0;r<4;r++){
+    var s=0;for(var k=0;k<4;k++)s+=a[k*4+r]*b[c*4+k];o[c*4+r]=s}
+  return o;
+}
+var viewW=1,viewH=1;
+var _mvpCache=null,_mvpKey="";
+function mvp(){
+  var key=cam.tx+","+cam.tz+","+cam.yaw+","+cam.pitch+","+cam.dist+","+viewW+"x"+viewH;
+  if(_mvpCache&&key===_mvpKey)return _mvpCache;
+  _mvpKey=key;
+  var asp=viewW/Math.max(1,viewH);
+  var near=Math.max(2,cam.dist/220),far=cam.dist*4+6000;
+  _mvpCache=matMul(matPerspective(FOV,asp,near,far),
+                matLookAt(camEye(),{x:cam.tx,z:cam.tz}));
+  return _mvpCache;
+}
+function project(lat,lon,h){
+  var p=toLocal(lat,lon),m=mvp();
+  var cx=m[0]*p.x+m[4]*(h||0)+m[8]*p.z+m[12];
+  var cy=m[1]*p.x+m[5]*(h||0)+m[9]*p.z+m[13];
+  var cw=m[3]*p.x+m[7]*(h||0)+m[11]*p.z+m[15];
+  if(cw<=0.1)return null;
+  return{x:(cx/cw*0.5+0.5)*viewW,y:(0.5-cy/cw*0.5)*viewH};
+}
+/* 屏幕点 -> 地面(y=0)经纬度, 点选目的地用 */
+function groundAt(sx,sy){
+  var e=camEye();
+  var f=norm3(cam.tx-e.x,-e.y,cam.tz-e.z);
+  var r=norm3(-f[2],0,f[0]);                    // cross(f,up) 的水平右向
+  if(Math.abs(f[1])>0.999)r=[1,0,0];
+  var u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
+  var t=Math.tan(FOV/2),asp=viewW/Math.max(1,viewH);
+  var nx=(sx/viewW*2-1)*t*asp,ny=(1-sy/viewH*2)*t;
+  var dx=f[0]+r[0]*nx+u[0]*ny,dy=f[1]+r[1]*nx+u[1]*ny,dz=f[2]+r[2]*nx+u[2]*ny;
+  if(dy>=-0.02)return null;
+  var s=-e.y/dy;
+  return toLatLon(e.x+dx*s,e.z+dz*s);
+}
+
+/* Lane1 perf governor: frame-time EMA -> tier. Tier cuts render scale, particle
+   cap for the next rebuild and label refresh rate, with
+   hysteresis so it does not flap. */
+var NAVPERF={tier:0,ema:33,slow:0,fast:0,coolUntil:0,maxPts:320000,
+  dprCap:[1.5,1.25,1.0],pts:[320000,240000,160000],labelMs:[260,420,650]};
+/* ---------- WebGL 粒子 ---------- */
+var canvas=$("gl"),gl=null,prog=null,locs={};
+var clouds={};   // name -> {buf,count,pulse}
+function initGL(){
+  try{gl=canvas.getContext("webgl",{antialias:false,alpha:false})||
+         canvas.getContext("experimental-webgl")}catch(e){gl=null}
+  if(!gl){$("glfail").style.display="flex";return false}
+  /* 粒子尺寸随缩放自适应: raw 是透视投影尺寸(放大时按 1/距离暴涨, 旧版直接 clamp 到 30px
+     就是放大后一坨粗糙大光点); 这里用软上限 raw/sqrt(1+(raw/cap)^2) 平滑收敛,
+     cap 随粒子自身 aSize 走(地图细粒上限小、标记/路线上限大), 放大时点变细变密而不是变大坨。
+     亚像素时按 raw 缩 alpha 保能量, 缩小不闪烁不过曝; 触顶时小幅提 alpha 补覆盖。 */
+  var vs="attribute vec3 aPos;attribute vec3 aCol;attribute float aSize;"
+        +"attribute float aAlpha;attribute float aPhase;"
+        +"uniform mat4 uMVP;uniform float uScale;uniform float uTime;uniform float uPulse;uniform float uBright;uniform float uDpr;"
+        +"varying vec3 vCol;varying float vA;varying float vPx;"
+        +"void main(){vec4 c=uMVP*vec4(aPos,1.0);gl_Position=c;"
+        +"float raw=aSize*uScale/max(c.w,1.0);"
+        +"float cap=(3.4+aSize*1.5)*uDpr;"
+        +"float sz=raw/sqrt(1.0+(raw/cap)*(raw/cap));"
+        +"sz=max(sz,0.85*uDpr);gl_PointSize=sz;vPx=sz;"
+        +"vCol=aCol;float fog=exp(-max(c.w-600.0,0.0)/4200.0);"
+        +"float sub=clamp(raw/(0.85*uDpr),0.25,1.0);"
+        +"float boost=clamp(sqrt(raw/max(sz,0.001)),1.0,1.3);"
+        +"vA=aAlpha*uBright*fog*sub*boost*(uPulse>0.5?0.62+0.38*sin(uTime*4.2-aPhase):1.0);}";
+  /* 抗锯齿圆点: 硬核圆盘(半径 0.62)边缘按像素宽 smoothstep 羽化 + 外圈柔光晕,
+     替代旧版整颗模糊渐变(放大就是一坨没边缘的雾)。羽化宽 = 约 1.1px, 随点径自适应。 */
+  var fs="precision mediump float;varying vec3 vCol;varying float vA;varying float vPx;"
+        +"void main(){float d=length(gl_PointCoord-vec2(0.5))*2.0;if(d>1.0)discard;"
+        +"float aa=clamp(2.2/max(vPx,1.0),0.06,0.55);"
+        +"float core=smoothstep(0.62+aa,0.62-aa,d);"
+        +"float halo=smoothstep(1.0,0.15,d);halo*=halo;"
+        +"float a=(core*0.72+halo*0.22)*vA;if(a<0.012)discard;"
+        +"vec3 col=vCol*(0.78+0.35*core);"
+        +"gl_FragColor=vec4(col*(0.72/(0.72+max(col.r,max(col.g,col.b))*0.35)),a);}";
+  function sh(type,src){var s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s}
+  try{
+    prog=gl.createProgram();
+    gl.attachShader(prog,sh(gl.VERTEX_SHADER,vs));
+    gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,fs));
+    gl.linkProgram(prog);
+    if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw new Error("link");
+  }catch(e){gl=null;$("glfail").style.display="flex";return false}
+  ["aPos","aCol","aSize","aAlpha","aPhase"].forEach(function(n){locs[n]=gl.getAttribLocation(prog,n)});
+  ["uMVP","uScale","uTime","uPulse","uBright","uDpr"].forEach(function(n){locs[n]=gl.getUniformLocation(prog,n)});
+  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE);
+  gl.enable(gl.DEPTH_TEST);gl.depthMask(false);
+  gl.clearColor(0.010,0.003,0.003,1);
+  return true;
+}
+/* 点格式: x,y,z,r,g,b,size,alpha,phase (9 float) */
+function uploadCloud(name,arr,pulse,dynamic){
+  if(!gl)return;
+  var old=clouds[name];
+  if(!dynamic&&old&&old.buf)gl.deleteBuffer(old.buf);
+  if(!arr||!arr.length){
+    if(dynamic&&old)clouds[name]={buf:old.buf,count:0,pulse:!!pulse,cap:old.cap||0};
+    else clouds[name]={buf:null,count:0,pulse:!!pulse};
+    return}
+  var MAX=NAVPERF.maxPts,count=arr.length/9,stride=1;
+  if(count>MAX)stride=Math.ceil(count/MAX);
+  var data;
+  if(stride>1){
+    data=new Float32Array(Math.ceil(count/stride)*9);
+    var j=0;
+    for(var i=0;i<count;i+=stride){for(var k=0;k<9;k++)data[j++]=arr[i*9+k]}
+    data=data.subarray(0,j);
+  }else data=new Float32Array(arr);
+  var buf=(dynamic&&old&&old.buf)?old.buf:gl.createBuffer(); /* 高频层复用缓冲, 不反复建/删 */
+  gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  var cap=(dynamic&&old&&old.cap)||0;
+  if(dynamic&&cap>=data.byteLength)gl.bufferSubData(gl.ARRAY_BUFFER,0,data);
+  else{gl.bufferData(gl.ARRAY_BUFFER,data,dynamic?gl.DYNAMIC_DRAW:gl.STATIC_DRAW);cap=data.byteLength}
+  clouds[name]={buf:buf,count:data.length/9,pulse:!!pulse,cap:cap};
+}
+function drawCloud(c){
+  if(!c||!c.buf||!c.count)return;
+  gl.bindBuffer(gl.ARRAY_BUFFER,c.buf);
+  var S=36;
+  gl.enableVertexAttribArray(locs.aPos);  gl.vertexAttribPointer(locs.aPos,3,gl.FLOAT,false,S,0);
+  gl.enableVertexAttribArray(locs.aCol);  gl.vertexAttribPointer(locs.aCol,3,gl.FLOAT,false,S,12);
+  gl.enableVertexAttribArray(locs.aSize); gl.vertexAttribPointer(locs.aSize,1,gl.FLOAT,false,S,24);
+  gl.enableVertexAttribArray(locs.aAlpha);gl.vertexAttribPointer(locs.aAlpha,1,gl.FLOAT,false,S,28);
+  gl.enableVertexAttribArray(locs.aPhase);gl.vertexAttribPointer(locs.aPhase,1,gl.FLOAT,false,S,32);
+  gl.uniform1f(locs.uPulse,c.pulse?1:0);
+  gl.drawArrays(gl.POINTS,0,c.count);
+}
+function pushPt(arr,x,y,z,col,size,alpha,phase){
+  arr.push(x,y,z,col[0],col[1],col[2],size,alpha,phase||0);
+}
+/* 密度 LOD: 按相机距离分档。放大时粒子间距收密(细点铺满面, 不靠大光点糊),
+   缩小时间距放疏+砍细节(省粒子数, 避免 uploadCloud 步长抽稀抽出破洞)。
+   LOD_SP 只在 buildFromWays 期间生效, 路线/标记等其它层不受影响。 */
+var LOD_SP=1,LOD_DETAIL=2,builtLod=-1;
+function lodBucket(dist){
+  if(dist<=340)return 0;if(dist<=680)return 1;if(dist<=1550)return 2;
+  if(dist<=3300)return 3;return 4;
+}
+var LOD_TABLE=[{sp:0.38,detail:3},{sp:0.62,detail:3},{sp:1,detail:2},
+               {sp:1.9,detail:1},{sp:2.9,detail:0}];
+/* 沿折线(本地坐标点列)按间距撒粒子 */
+function densify(arr,pts,spacing,y,col,size,alpha,phase0,minSp){
+  spacing=Math.max(spacing*LOD_SP,minSp||0);
+  var acc=phase0||0;
+  for(var i=0;i<pts.length-1;i++){
+    var a=pts[i],b=pts[i+1];
+    var dx=b.x-a.x,dz=b.z-a.z,len=Math.sqrt(dx*dx+dz*dz);
+    var n=Math.max(1,Math.round(len/spacing));
+    for(var j=0;j<n;j++){
+      var t=j/n;
+      pushPt(arr,a.x+dx*t,y,a.z+dz*t,col,size,alpha,acc+len*t);
+    }
+    acc+=len;
+  }
+  if(pts.length){var l=pts[pts.length-1];pushPt(arr,l.x,y,l.z,col,size,alpha,acc)}
+  return acc;
+}
+function ring(arr,lat,lon,radius,y,col,size,alpha){
+  var c=toLocal(lat,lon),n=Math.max(28,Math.round(2*Math.PI*radius/2.1));
+  for(var i=0;i<n;i++){var a=i/n*2*Math.PI;
+    pushPt(arr,c.x+Math.cos(a)*radius,y,c.z+Math.sin(a)*radius,col,size,alpha,a*3)}
+}
+function beam(arr,lat,lon,h,col,size,alpha){
+  var c=toLocal(lat,lon);
+  for(var y=2;y<=h;y+=2.4)pushPt(arr,c.x,y,c.z,col,size,alpha*(1-y/(h*1.6)),y*0.2);
+}
+
+/* 地面参考网格(弱红点, 无数据时也不假装有地图) */
+function buildGrid(){
+  var arr=[];
+  var R=Math.max(800,Math.min(4600,cam.dist*1.9));
+  var step=[45,70,120,200,300][lodBucket(cam.dist)];
+  var cx=Math.round(cam.tx/step)*step,cz=Math.round(cam.tz/step)*step;
+  for(var x=cx-R;x<=cx+R;x+=step)for(var z=cz-R;z<=cz+R;z+=step){
+    var d=Math.sqrt((x-cx)*(x-cx)+(z-cz)*(z-cz));
+    if(d>R)continue;
+    pushPt(arr,x,0,z,[0.5,0.06,0.06],1.6,0.3*(1-d/R)+0.05,0);
+  }
+  uploadCloud("grid",arr,false);
+}
+
+/* ---------- Overpass 粒子数据 ---------- */
+var loaded=null;          // {lat,lon,radius,buildings,count}
+var loadInFlight=false,loadPending=false,lastLoadAt=0,loadTimer=0,failStreak=0,retryTimer=0;
+var ROAD_STYLE={
+  motorway:[[1,.36,.24],3.2,7,.95],trunk:[[1,.36,.24],3.2,7,.95],
+  primary:[[1,.24,.16],3.0,7,.92],secondary:[[.91,.08,.12],2.7,8,.85],
+  tertiary:[[.82,.07,.11],2.5,8,.8],unclassified:[[.66,.06,.1],2.3,9,.72],
+  residential:[[.66,.06,.1],2.3,9,.72],living_street:[[.55,.05,.09],2.2,9,.65],
+  service:[[.45,.05,.08],2.0,10,.55],pedestrian:[[.5,.06,.09],2.1,9,.6],
+  footway:[[.38,.05,.07],1.8,10,.45],path:[[.38,.05,.07],1.8,10,.45],
+  cycleway:[[.42,.06,.08],1.9,10,.5],steps:[[.38,.05,.07],1.8,10,.45],
+  track:[[.4,.05,.07],1.9,10,.45],railway:[[.75,.3,.2],2.4,9,.7]
+};
+function dataSaver(){ /* 系统省流/慢网: 只拉道路不拉建筑树木 POI, 半径收小, 省流量也快 */
+  try{var c=navigator.connection;
+    return !!(c&&(c.saveData||/^(slow-)?[23]g$/.test(c.effectiveType||"")))}catch(e){return false}
+}
+function wantRadius(){
+  var cap=dataSaver()?1150:((navigating&&mode==="car")?1500:1850);
+  return Math.max(520,Math.min(cap,cam.dist*0.95));
+}
+function wantBuildings(r){ /* 驾车导航中建筑粒子帮不上忙, 只拉道路省流量/省电 */
+  return r<=1450&&!dataSaver()&&!(navigating&&mode==="car")
+    &&!((myPos&&myPos.speed||0)>8);
+}
+function needLoad(){
+  var c=centerLatLon(),r=wantRadius(),b=wantBuildings(r);
+  if(!loaded)return true;
+  if(hav(c,loaded)+r<=loaded.radius&&(!b||loaded.buildings))return false; // 仍在已加载覆盖内(含内置数据)
+  if(hav(c,loaded)>Math.max(340,loaded.radius*0.42))return true;
+  if(r>loaded.radius*1.55)return true;
+  if(b&&!loaded.buildings&&r<loaded.radius*0.8)return true;
+  return false;
+}
+function scheduleLoad(force,debounce){
+  /* debounce=手势拖动中(等停手再拉, 不为途经区域白花流量);
+     非 debounce 已有排程就不重置, 免得跟随移动时定时器被反复推迟饿死 */
+  if(loadTimer&&!force&&!debounce)return;
+  if(loadTimer)clearTimeout(loadTimer);
+  loadTimer=setTimeout(function(){loadTimer=0;tryLoad(force)},force?60:(debounce?900:500));
+}
+function tryLoad(force){
+  if(!force&&!needLoad())return;
+  if(loadInFlight){loadPending=true;return}
+  var wait=(dataSaver()?15000:7000)-(Date.now()-lastLoadAt);
+  if(wait>0&&lastLoadAt){
+    if(loadTimer)clearTimeout(loadTimer);
+    loadTimer=setTimeout(function(){loadTimer=0;tryLoad(force)},wait+60);
+    return;
+  }
+  if(navigator.onLine===false){
+    pill("无网络：粒子地图没法更新，保留已有粒子",true);
+    if(retryTimer)clearTimeout(retryTimer);
+    retryTimer=setTimeout(function(){scheduleLoad(false)},20000);
+    return;
+  }
+  var c=centerLatLon(),r=wantRadius(),buildings=wantBuildings(r);
+  var dLat=r/KY,dLon=r/(111320*Math.cos(c.lat*Math.PI/180));
+  var s=c.lat-dLat,w=c.lon-dLon,n=c.lat+dLat,e=c.lon+dLon;
+  loadInFlight=true;lastLoadAt=Date.now();
+  if(!navigating)pill("正在加载红色粒子地图…",true); /* 导航中不弹提示分心 */
+  var id=++reqSeq;
+  pendingOverpass[id]=function(json){onOverpass(json,c,r,buildings)};
+  if(window.Bridge&&Bridge.overpass)Bridge.overpass(s,w,n,e,buildings,id);
+  else{ /* 无原生桥(预览)直连 Overpass, 它支持 CORS */
+    var ql=overpassQL(s,w,n,e,buildings);
+    fetch("https://overpass-api.de/api/interpreter",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:"data="+encodeURIComponent(ql)})
+      .then(function(x){return x.text()})
+      .then(function(t){window.onNativeOverpass(id,t)})
+      .catch(function(err){window.onNativeOverpass(id,JSON.stringify({error:String(err)}))});
+  }
+}
+function overpassQL(s,w,n,e,buildings){
+  var bb="("+s.toFixed(6)+","+w.toFixed(6)+","+n.toFixed(6)+","+e.toFixed(6)+")";
+  var q="[out:json][timeout:25];(way[\"highway\"]"+bb+";way[\"railway\"=\"rail\"]"+bb+";"
+    +"way[\"natural\"=\"water\"]"+bb+";way[\"waterway\"~\"river|canal\"]"+bb+";"
+    +"way[\"leisure\"~\"park|garden\"]"+bb+";way[\"landuse\"~\"grass|forest|meadow\"]"+bb+";";
+  if(buildings)q+="way[\"building\"]"+bb+";way[\"building:part\"]"+bb
+    +";node[\"natural\"=\"tree\"]"+bb
+    +";node[\"name\"][\"amenity\"]"+bb+";node[\"name\"][\"shop\"]"+bb
+    +";node[\"name\"][\"tourism\"]"+bb+";node[\"name\"][\"place\"]"+bb+";";
+  return q+");out geom;";
+}
+function onOverpass(json,center,radius,buildings){
+  loadInFlight=false;
+  var j;try{j=typeof json==="string"?JSON.parse(json):json}catch(e){j=null}
+  if(!j||j.error||!j.elements){
+    failStreak++;
+    var why=j&&j.error?String(j.error):"数据没回来";
+    pill("粒子地图加载失败，保留已有粒子，稍后重试",!navigating);
+    if(!loaded)setStatus("先生，红色粒子地图暂时没加载出来（"+why+"）。搜索和路线还能用，网络恢复后粒子会自动补上。");
+    if(retryTimer)clearTimeout(retryTimer);
+    retryTimer=setTimeout(function(){scheduleLoad(false)},
+      Math.min(60000,15000*failStreak));
+  }else{
+    failStreak=0;
+    var count=buildParticles(j.elements);
+    loaded={lat:center.lat,lon:center.lon,radius:radius,buildings:buildings,count:count};
+    buildGrid();
+    if(!navigating)pill(count>0?("粒子地图已加载 · "+count+" 粒"+(buildings?"":" · 只显示道路"))
+                :"这一带 OSM 还没有道路/建筑数据",false);
+    else pill(null);
+  }
+  if(loadPending){loadPending=false;scheduleLoad(false)}
+}
+window.onNativeOverpass=function(id,json){
+  var cb=pendingOverpass[id];delete pendingOverpass[id];if(cb)cb(json);
+};
+function buildingHeight(tags,seed){
+  var h=parseFloat(tags&&tags.height);
+  if(isFinite(h)&&h>0)return Math.min(110,h);
+  var lv=parseFloat(tags&&tags["building:levels"]);
+  if(isFinite(lv)&&lv>0)return Math.min(110,lv*3.1);
+  var x=Math.abs(Math.sin(seed*127.1)*43758.5453)%1;
+  return 8+Math.floor(x*5)*4.5;
+}
+/* 统一 ways: {kind:"road"|"building", cls:highway值, h:建筑高(米,可空),
+              flat:[lat,lon,lat,lon,...]} —— Overpass 与内置 mapdata.json 共用 */
+function pip(x,z,pts){var inside=false;
+  for(var i=0,j=pts.length-1;i<pts.length;j=i++){
+    var xi=pts[i].x,zi=pts[i].z,xj=pts[j].x,zj=pts[j].z;
+    if(((zi>z)!==(zj>z))&&(x<(xj-xi)*(z-zi)/(zj-zi)+xi))inside=!inside;}
+  return inside;}
+function fillPoly(arr,pts,step,y,col,size,alpha,jitter,minStep){
+  step=Math.max(step*LOD_SP,minStep||0);
+  if(pts.length<3)return;
+  var minX=1e18,maxX=-1e18,minZ=1e18,maxZ=-1e18;
+  pts.forEach(function(p){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);
+    minZ=Math.min(minZ,p.z);maxZ=Math.max(maxZ,p.z)});
+  if((maxX-minX)*(maxZ-minZ)>4000000)return;
+  var est=((maxX-minX)/step)*((maxZ-minZ)/step);
+  if(est>6000)step*=Math.sqrt(est/6000); /* 单面填充封顶, 大湖/大屋顶不爆粒 */
+  var seed=(minX*7+minZ*13)|0;
+  for(var x=minX;x<=maxX;x+=step)for(var z=minZ;z<=maxZ;z+=step){
+    var jx=jitter?(((seed=(seed*1103515245+12345)&0x7fffffff)%100)/100-0.5)*jitter:0;
+    var jz=jitter?(((seed=(seed*1103515245+12345)&0x7fffffff)%100)/100-0.5)*jitter:0;
+    if(pip(x+jx,z+jz,pts))pushPt(arr,x+jx,y,z+jz,col,size,alpha,x*0.05+z*0.03);
+  }
+}
+var ROAD_W={motorway:16,trunk:14,primary:11,secondary:9,tertiary:7.5,unclassified:6,
+  residential:6,living_street:5,service:4,pedestrian:5,footway:2.5,path:2.5,
+  cycleway:3,steps:2.5,track:3.5,railway:5};
+function ribbon(arr,pts,halfW,spacing,y,col,size,alpha){
+  spacing*=LOD_SP;
+  for(var i=0;i<pts.length-1;i++){
+    var a=pts[i],b=pts[i+1],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
+    if(len<0.5)continue;
+    var nx=-dz/len,nz=dx/len,n=Math.max(1,Math.round(len/spacing));
+    /* 放大档横向也加密车道偏移, 路面铺满不露缝; 远档保持原样省粒 */
+    var lanes=LOD_DETAIL>=3
+      ?(halfW>=5?[-1,-0.66,-0.33,0,0.33,0.66,1]:(halfW>=3?[-1,-0.5,0,0.5,1]:[-0.6,0,0.6]))
+      :(halfW>=5?[-1,-0.55,0,0.55,1]:(halfW>=3?[-1,0,1]:[0]));
+    for(var j=0;j<n;j++){var t=j/n,cx=a.x+dx*t,cz=a.z+dz*t;
+      for(var L=0;L<lanes.length;L++){var o=lanes[L]*halfW;
+        var edge=Math.abs(lanes[L])===1,center=lanes[L]===0;
+        if(LOD_DETAIL<=1&&!edge&&!center&&Math.abs(lanes[L])>0.6)continue;
+        pushPt(arr,cx+nx*o,y,cz+nz*o,col,size*(center?1.25:edge?0.85:0.7),
+          alpha*(center?1:edge?0.75:0.4),0);}}
+  }
+}
+function polyArea(pts){var a=0;for(var i=0;i<pts.length-1;i++)a+=pts[i].x*pts[i+1].z-pts[i+1].x*pts[i].z;return Math.abs(a/2)}
+function centroid(pts){var x=0,z=0,n=Math.max(1,pts.length-1);
+  for(var i=0;i<n;i++){x+=pts[i].x;z+=pts[i].z}return{x:x/n,z:z/n}}
+function insetPts(pts,c,f){return pts.map(function(p){return{x:c.x+(p.x-c.x)*f,z:c.z+(p.z-c.z)*f}})}
+function buildBuilding(arr,pts,h,seed,meta){
+  meta=meta||{};
+  var rnd=seed|0;
+  function rand(){rnd=(rnd*1103515245+12345)&0x7fffffff;return rnd/0x7fffffff}
+  var warm=rand(),area=polyArea(pts),cen=centroid(pts);
+  var wallCol=[0.85+0.15*warm,0.12+0.08*warm,0.09];
+  var roofCol=[1,0.42+0.18*warm,0.24],winCol=[1,0.78,0.45],darkWin=[0.45,0.16,0.12];
+  var floors=Math.max(1,Math.round(h/3.1));
+  // 立面: 规则窗格网格(列x层) + 层间腰线 + 转角柱 + 首层店面亮带
+  for(var i=0;i<pts.length-1;i++){
+    var a=pts[i],b=pts[i+1],len=Math.hypot(b.x-a.x,b.z-a.z);
+    if(len<1)continue;
+    var cols=Math.max(1,Math.round(len/(2.7*Math.max(1,LOD_SP))));
+    for(var cix=0;cix<=cols;cix++){
+      var t=cix/cols,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;
+      var corner=(cix===0||cix===cols);
+      for(var f=0;f<floors;f++){
+        var y=1.7+f*3.1;if(y>h-0.6)break;
+        var lit=rand();
+        if(f===0)pushPt(arr,x,1.7,z,[1,0.55,0.26],2.6,0.75,0);            // 首层暖光
+        else if(corner)pushPt(arr,x,y,z,[1,0.45,0.28],2.4,0.75,0);          // 转角柱
+        else if(lit<(LOD_DETAIL===0?0.18:0.30))pushPt(arr,x,y,z,winCol,2.3,0.8,0); // 亮窗
+        else if(LOD_DETAIL>=2&&lit<0.72)pushPt(arr,x,y,z,darkWin,2.2,0.55,0); // 暗窗(远档砍)
+        else if(LOD_DETAIL>=2)pushPt(arr,x,y,z,wallCol,2.0,0.42,0);       // 墙面(远档砍)
+        if(builtLod===0&&cix<cols&&f<floors-1){ /* 放大档: 窗格间补墙面细粒, 立面不露洞 */
+          var mx=x+(b.x-a.x)/cols/2,mz=z+(b.z-a.z)/cols/2;
+          pushPt(arr,mx,y+1.55,mz,wallCol,1.8,0.30,0);
+        }
+      }
+    }
+    // 层间腰线(远档砍掉省粒)
+    if(LOD_DETAIL>=2)for(var f2=1;f2<floors;f2++)densify(arr,[a,b],4.2,f2*3.1,[1,0.3,0.18],1.7,0.4,0,2.6);
+  }
+  // 屋顶: 按 roof:shape / 形态推断
+  var roof=meta.roof||"";
+  var isHouse=/house|residential|detached|terrace|apartments/.test(meta.bt||"")||h<=13;
+  if(roof==="gabled"||roof==="hipped"||(isHouse&&area<900&&rand()<0.75)){
+    // 坡屋顶: 向脊线收分层 + 脊线亮粒 + 屋檐
+    var steps=4;
+    for(var s2=1;s2<=steps;s2++){
+      var f3=1-s2/(steps+1)*0.72,ip=insetPts(pts,cen,f3);
+      densify(arr,ip,3.2,h+s2*(Math.min(4.5,h*0.28)/steps),roofCol,2.5,0.75,0,1.9);
+      if(s2<steps)fillPoly(arr,ip,7,h+s2*(Math.min(4.5,h*0.28)/steps),[0.8,0.2,0.12],2.0,0.3,1,3);
+    }
+    var top=insetPts(pts,cen,0.28);
+    densify(arr,top,2.4,h+Math.min(4.5,h*0.28)+0.4,[1,0.7,0.42],3.0,1,0,1.6);
+    densify(arr,pts,2.6,h+0.3,[1,0.55,0.34],3.0,0.98,0,1.6);
+  }else{
+    // 平屋顶: 女儿墙 + 屋面填充 + 机房/水箱/天线 + 退台
+    fillPoly(arr,pts,3.9,h,roofCol,2.3,0.36,1.0,1.9);
+    densify(arr,pts,2.4,h+1.0,[1,0.6,0.36],3.0,1,0,1.6);
+    densify(arr,pts,3.4,h+0.2,[0.9,0.25,0.15],2.2,0.6,0,2);
+    if(area>260){ // 屋顶机房小体量
+      var mp=insetPts(pts,cen,0.34);
+      for(var yy=h+1;yy<h+4.2;yy+=1.6)densify(arr,mp,3,yy,[1,0.45,0.28],2.4,0.85,0,1.9);
+      fillPoly(arr,mp,4.4,h+4.4,roofCol,2.4,0.7,0.8,2.2);
+    }
+    if(h>26){ // 高层退台 + 航空障碍灯 + 天线
+      var tp=insetPts(pts,cen,0.62);
+      for(var y2=h+1;y2<h+6;y2+=1.8)densify(arr,tp,3.4,y2,[1,0.4,0.24],2.4,0.8,0,2);
+      densify(arr,tp,2.6,h+6.4,[1,0.65,0.4],3.0,1,0,1.6);
+      for(var y3=h+6;y3<h+15;y3+=1.8)pushPt(arr,cen.x,y3,cen.z,[1,0.5,0.35],2.2,0.8,0);
+      pushPt(arr,cen.x,h+15.5,cen.z,[1,0.15,0.1],6,1,0);
+    }
+  }
+  densify(arr,pts,4.6,0.6,[1,0.2,0.12],3.4,0.5,0,2.6); // 基座光晕
+}
+function buildTree(arr,x,z,seed){
+  var rnd=seed|0;function rand(){rnd=(rnd*1103515245+12345)&0x7fffffff;return rnd/0x7fffffff}
+  var th=3.2+rand()*2.6,cr=2.2+rand()*1.8;
+  for(var y=0.6;y<th;y+=1.1)pushPt(arr,x,y,z,[0.55,0.3,0.16],2.0,0.8,0);
+  var canopyN=LOD_DETAIL>=2?16:(LOD_DETAIL===1?9:5);
+  for(var i=0;i<canopyN;i++){
+    var a=rand()*6.283,r=Math.sqrt(rand())*cr,yy=th+ (rand()-0.25)*cr*1.15;
+    var g=0.55+rand()*0.45;
+    pushPt(arr,x+Math.cos(a)*r,yy,z+Math.sin(a)*r,[0.08,0.62*g,0.26*g],2.5,0.6,0);
+  }
+  pushPt(arr,x,th+cr*0.75,z,[0.35,1,0.5],3.2,0.95,0);
+}
+var waysCache=null,buildCenter=null,treePts=[];
+function buildFromWays(ways){
+  waysCache=ways;
+  var c=centerLatLon();buildCenter={lat:c.lat,lon:c.lon};
+  builtLod=lodBucket(cam.dist);
+  LOD_SP=LOD_TABLE[builtLod].sp;LOD_DETAIL=LOD_TABLE[builtLod].detail;
+  /* 放大档只建近处(细粒铺满), 缩小档看得远但每栋更疏 */
+  var viewR=Math.max(430,Math.min(3800,cam.dist*1.3));
+  var arr=[],decor=[];
+  var order={building:0,water:1,green:2,road:3};
+  var kxx=kx();
+  ways.forEach(function(w){ /* 距离只算一次(等距近似), 排序比较器里反复 hav 是重建卡顿大头 */
+    w._d=(w.flat&&w.flat.length>=2)
+      ?Math.hypot((w.flat[1]-c.lon)*kxx,(w.flat[0]-c.lat)*KY):1e18;});
+  ways=ways.slice().sort(function(a,b){
+    if(a.kind==="building"&&b.kind==="building")return a._d-b._d;
+    return 0;});
+  var sorted=ways.slice().sort(function(a,b){return (order[a.kind]||2)-(order[b.kind]||2)});
+  var bSeen=0,bCap=LOD_DETAIL>=3?520:(LOD_DETAIL===2?1000:(LOD_DETAIL===1?760:560));
+  sorted=sorted.filter(function(w){
+    if(w.kind!=="building")return true;
+    if(w._d>viewR)return false;
+    return (++bSeen)<=bCap;
+  });
+  for(var i=0;i<sorted.length;i++){
+    var w=sorted[i],flat=w.flat;
+    if(!flat||flat.length<4)continue;
+    if(w._d>viewR+(LOD_DETAIL>=3?380:900))continue;
+    var pts=[];
+    for(var j=0;j+1<flat.length;j+=2)pts.push(toLocal(flat[j],flat[j+1]));
+    if(w.kind==="building"){
+      var h=w.h>0?Math.min(160,w.h):buildingHeight(null,flat[0]*1000+flat[1]);
+      buildBuilding(arr,pts,h,(flat[0]*100000+flat[1]*1000)|0,w);
+    }else if(w.kind==="water"){
+      if(pts.length>2&&Math.hypot(pts[0].x-pts[pts.length-1].x,pts[0].z-pts[pts.length-1].z)<30)
+        fillPoly(arr,pts,20,0.4,[0.15,0.55,0.95],3.2,0.5,3,9);
+      else ribbon(arr,pts,5,11,0.4,[0.15,0.55,0.95],3.2,0.55);
+      densify(arr,pts,7,0.8,[0.4,0.8,1],2.4,0.7,0,4.5);
+    }else if(w.kind==="green"){
+      fillPoly(arr,pts,11,0.3,[0.12,0.7,0.34],2.8,0.4,3,5.5);
+      densify(arr,pts,8,0.6,[0.3,0.95,0.45],2.2,0.6,0,5);
+    }else{
+      var st=ROAD_STYLE[w.cls]||ROAD_STYLE.residential;
+      var halfW=(ROAD_W[w.cls]||6)/2;
+      ribbon(arr,pts,halfW,st[2]*0.9,1.0,st[0],st[1],st[3]);
+    }
+  }
+  // 真实树木点位
+  for(var k=0;k<treePts.length;k++){
+    if(Math.hypot((treePts[k][1]-c.lon)*kxx,(treePts[k][0]-c.lat)*KY)>viewR)continue;
+    var tp=toLocal(treePts[k][0],treePts[k][1]);
+    buildTree(decor,tp.x,tp.z,(tp.x*19+tp.z*23)|0);
+  }
+  uploadCloud("map",arr.concat(decor),false);
+  LOD_SP=1;LOD_DETAIL=2;
+  if(trafficOn&&trafficByName)buildTrafficSegs(false); /* 地图重建后真实路况层跟着重贴 */
+  return clouds.map?clouds.map.count:0;
+}
+var mapLabels=[];
+var POI_ICON={hospital:"✚",pharmacy:"✚",school:"学",university:"学",bank:"¥",atm:"¥",
+  restaurant:"餐",fast_food:"餐",cafe:"咖",police:"警",post_office:"邮",fuel:"油",
+  parking:"P",bus_station:"站",marketplace:"市",townhall:"政",library:"书",
+  cinema:"影",theatre:"剧",place_of_worship:"庙"};
+function buildParticles(elements){
+  var ways=[];mapLabels=[];treePts=[];
+  for(var i=0;i<elements.length;i++){
+    var el=elements[i],tags=el.tags||{};
+    if(el.type==="node"){
+      if(tags.natural==="tree"){treePts.push([el.lat,el.lon]);continue}
+      if(tags.name){
+        if(tags.place){
+          var tier={city:0,town:1,suburb:1,quarter:2,neighbourhood:2,village:2,hamlet:3,locality:3}[tags.place];
+          mapLabels.push({n:tags.name,lat:el.lat,lon:el.lon,t:"area",tier:tier==null?3:tier,i:"◎"});
+        }else mapLabels.push({n:tags.name,lat:el.lat,lon:el.lon,t:"poi",
+          i:POI_ICON[tags.amenity||tags.shop||tags.tourism]||"◆"});
+      }
+      continue;
+    }
+    if(!el.geometry||el.geometry.length<2)continue;
+    var flat=[];
+    el.geometry.forEach(function(g){flat.push(g.lat,g.lon)});
+    if(tags.building!==undefined||tags["building:part"]!==undefined){
+      if(tags.building==="no")continue;
+      ways.push({kind:"building",h:buildingHeight(tags,flat[0]*1000+flat[1]),flat:flat,
+        roof:tags["roof:shape"]||"",bt:tags.building||tags["building:part"]||""});
+      if(tags.name)mapLabels.push({n:tags.name,lat:flat[0],lon:flat[1],t:"building",i:"▦"});
+    }else if(tags.natural==="water"||tags.waterway)
+      ways.push({kind:"water",flat:flat});
+    else if(tags.leisure||tags.landuse)
+      ways.push({kind:"green",flat:flat});
+    else if(tags.highway||tags.railway){
+      ways.push({kind:"road",cls:tags.highway||"railway",flat:flat,n:tags.name||""});
+      if(tags.name){
+        var m=(flat.length>>2)*2,m2=Math.min(flat.length-2,m+4);
+        mapLabels.push({n:tags.name,lat:flat[m],lon:flat[m+1],lat2:flat[m2],lon2:flat[m2+1],
+          t:"road",cls:tags.highway||""});
+      }
+    }
+  }
+  dedupeLabels();buildLabelEls();
+  return buildFromWays(ways);
+}
+function dedupeLabels(){
+  var seen={},out=[];
+  mapLabels.forEach(function(l){var key=l.n+"@"+l.lat.toFixed(3)+","+l.lon.toFixed(3);
+    if(l.n&&!seen[key]){seen[key]=1;out.push(l)}});
+  mapLabels=out.slice(0,4000);
+}
+var labelEls=[];
+function buildLabelEls(){
+  var box=$("plabels");box.innerHTML="";labelEls=[];
+  for(var i=0;i<56;i++){var d=document.createElement("div");d.className="plbl";
+    box.appendChild(d);labelEls.push(d);}
+}
+function labelTierOK(l){
+  var d=cam.dist;
+  if(l.t==="area")return (l.tier||3)<=1||d<5200&&((l.tier||3)<=2||d<2600);
+  if(l.t==="road"){
+    if(/motorway|trunk|primary/.test(l.cls||""))return d<6500;
+    if(/secondary|tertiary/.test(l.cls||""))return d<3000;
+    return d<1500;
+  }
+  if(l.t==="building")return d<1900;
+  return d<2800; // poi
+}
+function labelPrio(l){
+  if(l.t==="area")return (l.tier||3);
+  if(l.t==="road")return /motorway|trunk|primary/.test(l.cls||"")?2:4;
+  if(l.t==="poi")return 3;
+  return 5;
+}
+function updateLabels(){
+  if(!labelEls.length)buildLabelEls();
+  var c=centerLatLon(),maxD=cam.dist*1.2,maxD2=maxD*maxD,kxx=kx();
+  var cand=[];
+  for(var i=0;i<mapLabels.length;i++){var l=mapLabels[i];
+    if(!labelTierOK(l))continue;
+    var dx=(l.lon-c.lon)*kxx,dz=(l.lat-c.lat)*KY,d2=dx*dx+dz*dz;
+    if(d2<maxD2)cand.push({l:l,d:d2,p:labelPrio(l)});}
+  cand.sort(function(a,b){return a.p-b.p||a.d-b.d});
+  var placed=[],used=0;
+  for(var k=0;k<cand.length&&used<labelEls.length;k++){
+    var l=cand[k].l;
+    var h=l.t==="building"?30:(l.t==="area"?36:10);
+    var p=project(l.lat,l.lon,h);
+    if(!p||p.x<44||p.x>viewW-44||p.y<138||p.y>viewH-118)continue;
+    var w=l.n.length*(l.t==="area"?21:16)+34,hh=l.t==="area"?34:27;
+    var clash=false;
+    for(var q=0;q<placed.length;q++)
+      if(Math.abs(placed[q].x-p.x)<(placed[q].w+w)/2&&Math.abs(placed[q].y-p.y)<(placed[q].h+hh)/2){clash=true;break}
+    if(clash)continue;
+    placed.push({x:p.x,y:p.y,w:w,h:hh});
+    var el=labelEls[used++];
+    var cls="plbl "+l.t+(l.t==="area"?" t"+(l.tier||3):"");
+    if(el.className!==cls)el.className=cls;
+    var html=(l.i&&l.t!=="road"?'<span class="ic">'+esc(l.i)+"</span>":"")+esc(l.n);
+    if(el._h!==html){el._h=html;el.innerHTML=html} /* 内容没变不重排 DOM */
+    el.style.display="block";
+    var rot=0;
+    if(l.t==="road"&&l.lat2!=null){
+      var p2=project(l.lat2,l.lon2,10);
+      if(p2){rot=Math.atan2(p2.y-p.y,p2.x-p.x)*180/Math.PI;
+        if(rot>90)rot-=180;if(rot<-90)rot+=180;
+        rot=Math.max(-38,Math.min(38,rot));}
+    }
+    el.style.transform="translate("+p.x.toFixed(1)+"px,"+p.y.toFixed(1)+"px) translate(-50%,-50%) rotate("+rot.toFixed(1)+"deg)";
+  }
+  for(var u=used;u<labelEls.length;u++)labelEls[u].style.display="none";
+}
+/* ---------- 内置粒子数据 assets/mapdata.json ----------
+   格式: {"center":[lat,lon],"radius":覆盖半径米(可选),
+          "roads":[{"k":"primary","c":[lat,lon,...]}, [lat,lon,...]],
+          "buildings":[{"h":24,"c":[lat,lon,...]}, [lat,lon,...]]}
+   k=OSM highway 值(可选, 缺省 residential); h=建筑高米(可选, 缺省按轮廓哈希估);
+   坐标建议 6 位小数。加载失败静默, 转 Overpass 在线加载。 */
+function localWays(list,kind){
+  var ways=[];
+  (list||[]).forEach(function(it){
+    if(Array.isArray(it))ways.push({kind:kind,flat:it});
+    else if(it&&Array.isArray(it.c))
+      ways.push({kind:kind,cls:it.k,h:it.h,flat:it.c,roof:it.roof||"",bt:it.bt||"",n:it.n||""});
+  });
+  return ways;
+}
+function applyLocalData(j){
+  if(!j||!Array.isArray(j.center)||j.center.length<2)return false;
+  var center={lat:+j.center[0],lon:+j.center[1]};
+  if(!isFinite(center.lat)||!isFinite(center.lon))return false;
+  var ways=localWays(j.roads,"road").concat(localWays(j.buildings,"building")).concat(localWays(j.water,"water")).concat(localWays(j.green,"green"));
+  if(Array.isArray(j.trees))treePts=j.trees;
+  if(Array.isArray(j.labels)){mapLabels=j.labels.slice();
+    // 道路名沿路标注: 从内置道路名生成带方向的路名标签
+    (j.roads||[]).forEach(function(r){
+      if(r&&r.n&&Array.isArray(r.c)&&r.c.length>=8){
+        var m=(r.c.length>>2)*2,m2=Math.min(r.c.length-2,m+6);
+        mapLabels.push({n:r.n,lat:r.c[m],lon:r.c[m+1],lat2:r.c[m2],lon2:r.c[m2+1],t:"road",cls:r.k||""});
+      }});
+    dedupeLabels();buildLabelEls();}
+  if(!ways.length)return false;
+  if(hav(center,origin)>25000){origin={lat:center.lat,lon:center.lon};buildGrid();buildMarkers();buildRouteCloud()}
+  var count=buildFromWays(ways);
+  if(!count)return false;
+  var radius=+j.radius;
+  if(!isFinite(radius)||radius<=0){          // 没给覆盖半径: 按数据外接范围估
+    radius=600;
+    ways.forEach(function(w){
+      for(var i=0;i+1<w.flat.length;i+=16){
+        var d=hav(center,{lat:w.flat[i],lon:w.flat[i+1]});
+        if(d>radius)radius=d;
+      }
+    });
+  }
+  loaded={lat:center.lat,lon:center.lon,radius:radius,buildings:true,count:count,local:true};
+  if(!myPos&&!dest&&!/[?&]lat=/.test(location.search))centerOn(center.lat,center.lon);
+  pill("内置粒子地图已加载 · "+count+" 粒",false);
+  return true;
+}
+var localChunks=null;
+window.onNativeLocalChunk=function(id,idx,total,chunk){
+  if(!localChunks||localChunks.id!==id)return;
+  localChunks.parts[idx]=chunk;localChunks.got++;
+  if(localChunks.got>=total){
+    var cb=localChunks.cb,txt=localChunks.parts.join("");
+    localChunks=null;
+    var ok=false;
+    try{ok=applyLocalData(JSON.parse(txt))}catch(e){}
+    cb(ok);
+  }
+};
+function loadLocalData(done){
+  var finished=false,deadline=null;
+  function finish(ok){
+    if(finished)return;finished=true;
+    if(deadline)clearTimeout(deadline);
+    done(ok);
+  }
+  function arm(ms){   // 本地文件不该慢, 超时转在线; 原生分块传输时放宽
+    if(deadline)clearTimeout(deadline);
+    deadline=setTimeout(function(){finish(false)},ms);
+  }
+  arm(4000);
+  function viaBridge(){   // fetch/XHR 都读不到时, 原生读 assets 分块送回
+    if(window.Bridge&&Bridge.loadLocalMap){
+      arm(20000);
+      var id=++reqSeq;
+      localChunks={id:id,parts:[],got:0,cb:finish};
+      Bridge.loadLocalMap(id);
+    }else finish(false);
+  }
+  function viaXHR(){
+    try{
+      var x=new XMLHttpRequest();
+      x.open("GET","mapdata.json",true);
+      x.timeout=3000;
+      x.onload=function(){
+        var ok=false;
+        try{ok=applyLocalData(JSON.parse(x.responseText))}catch(e){}
+        if(ok)finish(true);else viaBridge();
+      };
+      x.onerror=x.ontimeout=function(){viaBridge()};
+      x.send();
+    }catch(e){viaBridge()}
+  }
+  if(window.fetch){
+    fetch("mapdata.json").then(function(r){
+      if(!r.ok)throw new Error(r.status);
+      return r.json();
+    }).then(function(j){
+      if(applyLocalData(j))finish(true);else viaXHR();
+    }).catch(function(){if(!finished)viaXHR()});
+  }else viaXHR();
+}
+
+
+/* ---------- 真实路况(百度 traffic/v1/bound, 可选 AK) ----------
+   无 AK/未开启: 不请求、不画任何路况色(假车流/模拟三色已彻底移除)。
+   有 AK: 按当前中心查矩形区域(对角线<=2km 为百度限制), 分钟级轮询
+   (浏览 60s / 导航 30s, 移动超 450m 提前刷但有最小间隔护配额, 失败退避)。
+   百度 bound 只回路名+拥堵段(无几何), 故按路名匹配本地 OSM 道路贴色:
+   有拥堵段=status 色(2缓行黄/3拥堵红/4严重深红), 列出但无拥堵段=畅通绿(低透明)。
+   新数据三色 1.4s 平滑插值过渡不跳变; 图例带数据时间戳, 过期明说。 */
+var baiduAK="",trafficOn=false,trafficByName=null,trafficSegs=[],
+    trafficAt=0,trafficCenter=null,trafficTimer=0,trafficInFlight=false,
+    trafficFail=0,trafficDesc="",trafficMatched=0,trafficAnim=null,pendingTraffic={};
+try{baiduAK=localStorage.getItem("jzBaiduAK")||"";
+    trafficOn=!!baiduAK&&localStorage.getItem("jzTrafficOn")==="1";}catch(e){}
+var TRAFFIC_COL={1:[0.16,0.9,0.4],2:[1,0.82,0.2],3:[1,0.16,0.1],4:[0.78,0.06,0.22]};
+var TRAFFIC_ALPHA={1:0.20,2:0.52,3:0.64,4:0.74};
+function normRoadName(n){
+  return String(n||"").replace(/\s+/g,"").replace(/（/g,"(").replace(/）/g,")").trim();
+}
+function syncTrafficUI(){
+  var b=$("trafficBtn");
+  if(b){b.textContent=!baiduAK?"路况·未设置":(trafficOn?"路况·开":"路况·关");
+        b.className=trafficOn?"on":"";}
+  var note=$("trafficNote");
+  if(note){
+    if(trafficOn&&trafficAt){
+      var d=new Date(trafficAt);
+      var hh=("0"+d.getHours()).slice(-2),mm=("0"+d.getMinutes()).slice(-2),ss=("0"+d.getSeconds()).slice(-2);
+      var stale=Date.now()-trafficAt>180000;
+      note.innerHTML='<b style="color:#3ddc68">●畅通</b> <b style="color:#ffd23f">●缓行</b> '
+        +'<b style="color:#ff3b2a">●拥堵</b> <b style="color:#c40f38">●严重</b> 百度真实路况 '
+        +hh+":"+mm+":"+ss+" 更新"+(stale?"（已过期，重试中）":"")
+        +(trafficMatched===0?" · 本地路名未匹配上":"");
+      note.style.display="block";
+    }else note.style.display="none";
+  }
+}
+function trafficInterval(){return navigating?30000:60000}
+function scheduleTraffic(delay){
+  if(trafficTimer)clearTimeout(trafficTimer);
+  trafficTimer=0;
+  if(!trafficOn||!baiduAK)return;
+  trafficTimer=setTimeout(function(){trafficTimer=0;fetchTraffic(false)},
+    delay==null?trafficInterval():delay);
+}
+function fetchTraffic(manual){
+  if(!trafficOn||!baiduAK||trafficInFlight)return;
+  if(document.hidden&&!manual){scheduleTraffic(20000);return}
+  if(navigator.onLine===false){scheduleTraffic(30000);return}
+  var c=centerLatLon();
+  var r=Math.max(300,Math.min(650,cam.dist*0.5)); /* 方框对角线 2.83r<=1.84km<2km 上限 */
+  var dLat=r/KY,dLon=r/(111320*Math.cos(c.lat*Math.PI/180));
+  var s=c.lat-dLat,w=c.lon-dLon,n=c.lat+dLat,e=c.lon+dLon;
+  trafficInFlight=true;
+  var id=++reqSeq;
+  pendingTraffic[id]=function(json){onTraffic(json,c)};
+  if(window.Bridge&&Bridge.traffic)Bridge.traffic(baiduAK,s,w,n,e,id);
+  else{ /* 无原生桥(预览)直连, 可能被 CORS 挡, 失败如实提示 */
+    var url="https://api.map.baidu.com/traffic/v1/bound?ak="+encodeURIComponent(baiduAK)
+      +"&bounds="+s.toFixed(6)+","+w.toFixed(6)+";"+n.toFixed(6)+","+e.toFixed(6)
+      +"&coord_type_input=wgs84&coord_type_output=gcj02";
+    fetch(url).then(function(x){return x.text()})
+      .then(function(t){window.onNativeTraffic(id,t)})
+      .catch(function(err){window.onNativeTraffic(id,JSON.stringify({error:String(err)}))});
+  }
+}
+window.onNativeTraffic=function(id,json){
+  var cb=pendingTraffic[id];delete pendingTraffic[id];if(cb)cb(json);
+};
+function onTraffic(json,center){
+  trafficInFlight=false;
+  var j;try{j=typeof json==="string"?JSON.parse(json):json}catch(e){j=null}
+  if(!j||j.error||j.status!==0){
+    trafficFail++;
+    var why=j&&j.message?String(j.message):(j&&j.error?String(j.error):"数据没回来");
+    pill("真实路况没拿到（"+why+"），稍后重试",false);
+    syncTrafficUI();
+    scheduleTraffic(Math.min(300000,trafficInterval()*Math.pow(2,trafficFail)));
+    return;
+  }
+  trafficFail=0;
+  trafficAt=Date.now();trafficCenter=center;
+  trafficDesc=j.description||"";
+  var byName={};
+  (j.road_traffic||[]).forEach(function(rt){
+    var name=normRoadName(rt.road_name);
+    if(!name||name==="UNKNOW")return;
+    var st=1; /* 列出但无拥堵段 = 畅通 */
+    (rt.congestion_sections||[]).forEach(function(sec){
+      var s2=+sec.status;if(s2>=1&&s2<=4&&s2>st)st=s2;
+    });
+    if(!byName[name]||st>byName[name])byName[name]=st;
+  });
+  trafficByName=byName;
+  buildTrafficSegs(true);
+  syncTrafficUI();
+  scheduleTraffic(null);
+}
+/* 按路名把状态贴到本地 OSM 道路; animate=true 时从当前显示色平滑过渡 */
+function buildTrafficSegs(animate){
+  var prev={};
+  trafficSegs.forEach(function(sg){prev[sg.name]=sg.dispCol});
+  trafficSegs=[];trafficMatched=0;
+  if(trafficOn&&trafficByName&&waysCache){
+    var c=centerLatLon(),viewR=Math.max(700,Math.min(3800,cam.dist*1.4));
+    waysCache.forEach(function(w){
+      if(w.kind!=="road"||!w.n||!w.flat||w.flat.length<4)return;
+      var name=normRoadName(w.n),st=trafficByName[name];
+      if(!st)return;
+      if(w._d!=null&&w._d>viewR+700)return;
+      var pts=[];
+      for(var j=0;j+1<w.flat.length;j+=2)pts.push(toLocal(w.flat[j],w.flat[j+1]));
+      trafficSegs.push({name:name,pts:pts,status:st,
+        fromCol:prev[name]||TRAFFIC_COL[st],toCol:TRAFFIC_COL[st],
+        dispCol:prev[name]||TRAFFIC_COL[st],
+        fromA:prev[name]?TRAFFIC_ALPHA[st]:0,toA:TRAFFIC_ALPHA[st],dispA:TRAFFIC_ALPHA[st]});
+      trafficMatched++;
+    });
+  }
+  if(animate&&trafficSegs.length){
+    trafficAnim={t0:performance.now(),dur:1400,lastBuild:0};
+  }else{trafficAnim=null;renderTrafficCloud(1)}
+}
+function renderTrafficCloud(mix){
+  var arr=[];
+  var e=mix>=1?1:(mix*mix*(3-2*mix)); /* smoothstep 缓动 */
+  trafficSegs.forEach(function(sg){
+    var col=[sg.fromCol[0]+(sg.toCol[0]-sg.fromCol[0])*e,
+             sg.fromCol[1]+(sg.toCol[1]-sg.fromCol[1])*e,
+             sg.fromCol[2]+(sg.toCol[2]-sg.fromCol[2])*e];
+    var a=sg.fromA+(sg.toA-sg.fromA)*e;
+    sg.dispCol=col;sg.dispA=a;
+    if(a>0.01)densify(arr,sg.pts,7,3.0,col,4.2,a,0);
+  });
+  uploadCloud("traffic",arr,false,true);
+}
+function stepTrafficAnim(t){
+  if(!trafficAnim)return;
+  var mix=(t-trafficAnim.t0)/trafficAnim.dur;
+  if(mix>=1){trafficAnim=null;renderTrafficCloud(1);return}
+  if(t-trafficAnim.lastBuild<50)return; /* 20fps 重贴足够顺, 不烧电 */
+  trafficAnim.lastBuild=t;
+  renderTrafficCloud(Math.max(0,mix));
+}
+var trafficTickAt=0;
+function trafficTick(t){
+  if(!trafficOn||!baiduAK)return;
+  if(t-trafficTickAt<4000)return;
+  trafficTickAt=t;
+  syncTrafficUI(); /* 时间戳过期状态及时更新 */
+  /* 拖到新区域: 提前刷, 但两次请求至少隔 20s(导航)/30s(浏览)护配额 */
+  if(trafficCenter&&!trafficInFlight&&Date.now()-trafficAt>(navigating?20000:30000)
+     &&hav(centerLatLon(),trafficCenter)>450)fetchTraffic(false);
+}
+function setTrafficOn(on){
+  trafficOn=!!on&&!!baiduAK;
+  try{localStorage.setItem("jzTrafficOn",trafficOn?"1":"0")}catch(e){}
+  if(trafficOn){fetchTraffic(true)}
+  else{
+    if(trafficTimer)clearTimeout(trafficTimer);trafficTimer=0;
+    trafficSegs=[];trafficAnim=null;uploadCloud("traffic",[],false,true);
+  }
+  syncTrafficUI();
+}
+function openAkPanel(){
+  var p=$("akPanel");if(!p)return;
+  $("akInput").value=baiduAK||"";
+  p.style.display="block";
+}
+setTimeout(function(){
+  var tb=$("trafficBtn");
+  if(tb)tb.onclick=function(){
+    if(!baiduAK){openAkPanel();return}
+    setTrafficOn(!trafficOn);
+    pill(trafficOn?"真实路况开启：百度分钟级更新":"真实路况已关");
+  };
+  var note=$("trafficNote");
+  if(note)note.onclick=openAkPanel;
+  $("akClose").onclick=function(){$("akPanel").style.display="none"};
+  $("akSave").onclick=function(){
+    var v=$("akInput").value.trim();
+    if(!v){pill("先粘贴百度 AK 再保存");return}
+    baiduAK=v;
+    try{localStorage.setItem("jzBaiduAK",v)}catch(e){}
+    $("akPanel").style.display="none";
+    trafficAt=0;trafficByName=null;
+    setTrafficOn(true);
+    pill("真实路况开启：正在拉百度数据…");
+  };
+  $("akClear").onclick=function(){
+    baiduAK="";trafficAt=0;trafficByName=null;
+    try{localStorage.removeItem("jzBaiduAK")}catch(e){}
+    $("akPanel").style.display="none";
+    setTrafficOn(false);
+    pill("AK 已清除，不再显示路况");
+  };
+  syncTrafficUI();
+  if(trafficOn)fetchTraffic(true);
+},0);
+
+/* ---------- 标记层 ---------- */
+function buildMarkers(){
+  var arr=[];
+  if(!myPos)ring(arr,DEF.lat,DEF.lon,26,2,[1,.82,.42],3,.8);
+  searchResults.forEach(function(r){
+    ring(arr,r.lat,r.lon,20,3,[1,.55,.4],3,.85);
+    beam(arr,r.lat,r.lon,34,[1,.55,.4],2.6,.7);
+  });
+  uploadCloud("marks",arr,true);
+  var d=[];
+  if(dest){
+    ring(d,dest.lat,dest.lon,30,3,[1,.82,.42],4.2,.95);
+    beam(d,dest.lat,dest.lon,64,[1,.82,.42],3.4,.9);
+    var c=toLocal(dest.lat,dest.lon);
+    pushPt(d,c.x,66,c.z,[1,.9,.6],8,1,0);
+  }
+  uploadCloud("dest",d,true);
+  buildMe();
+}
+function buildMe(){
+  var arr=[];
+  if(myPos){
+    var r=myPos.acc>0?Math.max(16,Math.min(120,myPos.acc)):20;
+    ring(arr,myPos.lat,myPos.lon,r,2.5,[.55,.85,1],3.6,.9);
+    ring(arr,myPos.lat,myPos.lon,13,3,[.8,.93,1],3.4,.95);
+    beam(arr,myPos.lat,myPos.lon,52,[.55,.85,1],3,.85);
+    var c=toLocal(myPos.lat,myPos.lon);
+    pushPt(arr,c.x,4,c.z,[1,1,1],9,1,0);
+  }
+  uploadCloud("me",arr,true);
+}
+function buildRouteCloud(){
+  var arr=[];
+  if(routeCoords.length>1){
+    var pts=routeCoords.map(function(c){return toLocal(c.lat,c.lon)});
+    var rf=Math.max(0.45,Math.min(1.15,cam.dist/900)); /* 放大收密不断线, 缩小不糊 */
+    densify(arr,pts,6*rf,7,[1,.5,.2],8,.16,0);        // 光晕
+    densify(arr,pts,4.5*rf,7.5,[1,.85,.5],4.4,.98,0); // 亮粒子线
+  }
+  uploadCloud("route",arr,true);
+}
+
+/* ---------- 渲染循环 ---------- */
+var dpr=1;
+function resize(){
+  dpr=Math.min(NAVPERF.dprCap[NAVPERF.tier],window.devicePixelRatio||1); /* 2x 全屏粒子像素量翻倍, 1.5x 肉眼无差更省电 */
+  viewW=window.innerWidth;viewH=window.innerHeight;
+  canvas.width=Math.round(viewW*dpr);canvas.height=Math.round(viewH*dpr);
+}
+window.addEventListener("resize",resize);
+function placeLabel(el,lat,lon,h,text){
+  if(lat==null){el.style.display="none";return}
+  var p=project(lat,lon,h);
+  if(!p||p.x<-80||p.x>viewW+80||p.y<-40||p.y>viewH+40){el.style.display="none";return}
+  if(text!=null&&el.textContent!==text)el.textContent=text;
+  el.style.display="block";
+  el.style.transform="translate("+p.x.toFixed(1)+"px,"+p.y.toFixed(1)+"px) translate(-50%,-140%)";
+}
+/* 光线: 自动(原生光感 lux 优先, 无光感按时段) / 日光 / 夜间 三档循环, 手动可覆盖自动误判
+   (手机放支架被遮、隧道、阴天)。旧默认粒子亮度 32% 白天根本看不清, 新默认 72%。 */
+var brightVal=0.72, lightMode="auto", luxSmooth=-1, lightState="", effCache=0.72, effCacheAt=0;
+try{var _b=localStorage.getItem("jzBright2");if(_b)brightVal=Math.max(0.15,Math.min(1,+_b));
+ var _m=localStorage.getItem("jzLightMode");if(_m==="sun"||_m==="night"||_m==="auto")lightMode=_m;}catch(e){}
+window.onNativeLight=function(lux){ /* 原生光感, 已节流; 这里再平滑防隧道/遮挡闪烁 */
+  if(!(lux>=0))return;
+  luxSmooth=luxSmooth<0?lux:luxSmooth*0.65+lux*0.35;
+  effCacheAt=0;
+};
+function computeLightState(){
+  if(lightMode==="sun")return "sun";
+  if(lightMode==="night")return "night";
+  if(luxSmooth>=0){ /* 迟滞: 进出阈值不同, 临界光线不反复跳 */
+    if(lightState==="sun"&&luxSmooth>3500)return "sun";
+    if(lightState==="night"&&luxSmooth<45)return "night";
+    if(luxSmooth>8000)return "sun";
+    if(luxSmooth<15)return "night";
+    return "";
+  }
+  var h=new Date().getHours(),sysDark=false;
+  try{sysDark=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches}catch(e){}
+  return (h>=19||h<7||sysDark)?"night":"";
+}
+function effBright(){
+  var now=Date.now();
+  if(now-effCacheAt<1000)return effCache; /* 每帧算时段/matchMedia 是白耗电, 1 秒一次足够 */
+  effCacheAt=now;
+  var st=computeLightState();
+  if(st!==lightState){
+    lightState=st;
+    document.body.classList.toggle("sun",st==="sun");
+    document.body.classList.toggle("night",st==="night");
+    /* 整窗亮度一起调: 强光拉满才看得见, 夜间压到 0.18 防眩光又不至于看不清; 平时交还系统 */
+    if(window.Bridge&&Bridge.setWindowBrightness)
+      Bridge.setWindowBrightness(st==="sun"?1:(st==="night"?0.18:-1));
+  }
+  /* 旧 CSS filter 因子折进 uniform: 常态 .92 / 日光 1.22 / 夜间 .78, 不再整屏离屏合成 */
+  effCache=(st==="sun"?Math.max(brightVal,1.18)*1.22:(st==="night"?brightVal*0.55*0.78:brightVal*0.92));
+  return effCache;
+}
+function syncBrightUI(){
+  var sl=$("bright");if(sl)sl.value=Math.round(brightVal*100);
+  var nb=$("nightBtn");
+  if(nb){nb.className=lightMode==="auto"?"on":"";
+    nb.textContent=lightMode==="auto"?"光线·自动":(lightMode==="sun"?"光线·日光":"光线·夜间")}
+}
+setTimeout(function(){
+  var sl=$("bright"),nb=$("nightBtn");
+  if(sl)sl.addEventListener("input",function(){brightVal=+sl.value/100;effCacheAt=0;
+    try{localStorage.setItem("jzBright2",String(brightVal))}catch(e){}});
+  if(nb)nb.addEventListener("click",function(){
+    lightMode=lightMode==="auto"?"sun":(lightMode==="sun"?"night":"auto");
+    effCacheAt=0;lightState="__force";
+    try{localStorage.setItem("jzLightMode",lightMode)}catch(e){}
+    syncBrightUI();
+    pill(lightMode==="auto"?"光线自动：强光提亮、夜间压暗":(lightMode==="sun"?"日光模式：强光下看清":"夜间模式：压暗防眩光"));
+  });
+  syncBrightUI();syncMuteUI();effBright();
+},0);
+var lastInteractAt=Date.now(),manualCamUntil=0,followResumeAt=0,lastFrameAt=0,paceDeadline=0;
+function navPerfStep(frameMs,t){
+  if(frameMs<=0||frameMs>300)return;
+  NAVPERF.ema+=(frameMs-NAVPERF.ema)*0.07;
+  if(t<NAVPERF.coolUntil){NAVPERF.slow=0;return}
+  if(NAVPERF.ema>46){NAVPERF.fast=0;
+    if(++NAVPERF.slow>=24&&NAVPERF.tier<2){NAVPERF.tier++;NAVPERF.slow=0;
+      NAVPERF.coolUntil=t+2500;NAVPERF.ema=33;NAVPERF.maxPts=NAVPERF.pts[NAVPERF.tier];resize()}}
+  else if(NAVPERF.ema<34){NAVPERF.slow=0;
+    if(++NAVPERF.fast>=1800&&NAVPERF.tier>0){NAVPERF.tier--;NAVPERF.fast=0;
+      NAVPERF.coolUntil=t+4000;NAVPERF.maxPts=NAVPERF.pts[NAVPERF.tier];resize()}}
+  else{NAVPERF.slow=0;NAVPERF.fast=0}
+}
+function frame(t){
+  requestAnimationFrame(frame);
+  if(document.hidden)return;
+  /* 省电: 粒子地图 30fps 足够顺; 静止浏览降到 ~15fps, 不为脉冲动画满帧烧 GPU。
+     用 deadline 累加器对齐节拍, 不再 lastFrameAt=t 漂移出 50ms 的顿挫间隔。 */
+  var moving=navigating||follow||inertiaOn||zoomAnim||dragging||pinchPrev||Date.now()-lastInteractAt<4000;
+  var interval=moving?1000/30:1000/15;
+  if(t<paceDeadline)return;
+  paceDeadline=Math.max(t,paceDeadline+interval);
+  if(lastFrameAt&&moving)navPerfStep(t-lastFrameAt,t);
+  lastFrameAt=t;
+  stepGestureAnim(t); /* 拖动惯性/双击放大动画 */
+  if(followResumeAt&&Date.now()>followResumeAt&&navigating){followResumeAt=0;setFollow(true)}
+  if(follow&&myPos){
+    var p=toLocal(myPos.lat,myPos.lon);
+    cam.tx+=(p.x-cam.tx)*0.14;cam.tz+=(p.z-cam.tz)*0.14;
+    /* 旧版每帧 scheduleLoad 重置定时器, 移动中粒子永远加载不了; 只在真需要时排一次 */
+    if(needLoad())scheduleLoad(false);
+    if(navigating&&Date.now()>manualCamUntil){
+      /* 航向朝上: 走路/开车时前方永远朝屏幕上方, 不用自己转地图对方向 */
+      var spd=myPos.speed||0;
+      if(myPos.bearing!=null&&myPos.bearing>=0&&spd>(mode==="car"?3:1.1)){
+        var target=-myPos.bearing*Math.PI/180;
+        var diff=Math.atan2(Math.sin(target-cam.yaw),Math.cos(target-cam.yaw));
+        cam.yaw+=diff*0.06;
+      }
+      /* 速度自适应缩放: 开快看远、走路看近; 手动缩放后 20 秒内不抢 */
+      var wantDist=mode==="car"?Math.max(760,Math.min(1500,620+spd*34))
+                               :Math.max(520,Math.min(820,560+spd*90));
+      cam.dist+=(wantDist-cam.dist)*0.03;clampCam();
+    }
+  }
+  if(!gl)return;
+  gl.viewport(0,0,canvas.width,canvas.height);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(prog);
+  gl.uniformMatrix4fv(locs.uMVP,false,mvp());
+  gl.uniform1f(locs.uScale,1180*dpr*Math.max(0.55,viewH/760));
+  gl.uniform1f(locs.uDpr,dpr);
+  gl.uniform1f(locs.uTime,t/1000);gl.uniform1f(locs.uBright,effBright());
+  drawCloud(clouds.grid);
+  drawCloud(clouds.map);
+  if(trafficOn)drawCloud(clouds.traffic); /* 真实路况层: 没 AK/没数据时为空, 什么都不画 */
+  if(waysCache&&buildCenter&&(!frame._rb||t-frame._rb>1600)){
+    frame._rb=t;
+    var cc=centerLatLon();
+    if(hav(cc,buildCenter)>Math.max(420,cam.dist*0.45))buildFromWays(waysCache);
+  }
+  /* 缩放跨 LOD 档: 等手势停稳 600ms 再按新密度重建, 捏合中不反复重建卡手;
+     shader 软上限保证过渡期间点也不会变大坨 */
+  if(waysCache&&builtLod>=0&&lodBucket(cam.dist)!==builtLod&&!zoomAnim){
+    if(!frame._lodSince||frame._lodBucket!==lodBucket(cam.dist)){
+      frame._lodSince=Date.now();frame._lodBucket=lodBucket(cam.dist);
+    }else if(Date.now()-frame._lodSince>600&&Date.now()-lastInteractAt>350){
+      frame._lodSince=0;buildFromWays(waysCache);buildGrid();buildRouteCloud();
+    }
+  }else frame._lodSince=0;
+  stepTrafficAnim(t);   /* 真实路况三色平滑过渡 */
+  trafficTick(t);       /* 真实路况轮询/过期提示 */
+  drawCloud(clouds.marks);
+  drawCloud(clouds.route);
+  drawCloud(clouds.dest);
+  drawCloud(clouds.me);
+  if(!frame._ln||t-frame._ln>NAVPERF.labelMs[NAVPERF.tier]){frame._ln=t;updateLabels();}
+  placeLabel($("lblMe"),myPos?myPos.lat:null,myPos?myPos.lon:null,58,"我");
+  placeLabel($("lblDest"),dest?dest.lat:null,dest?dest.lon:null,74,dest?dest.name:null);
+  placeLabel($("lblDef"),myPos?null:DEF.lat,myPos?null:DEF.lon,20,null);
+}
+
+/* ---------- 手势: 单指拖动平移(惯性) / 双指捏合缩放+旋转+平移 / 双击放大 / 点选 ----------
+   旧版单指=旋转(yaw/pitch), 中心 cam.tx/tz 纹丝不动, 真机上就是"拖不动、固定在一个位置";
+   跟随时中心还被 frame() 每帧拉回定位点, 而单指旋转不解除跟随, 更像被钉死。
+   现改为常规地图手势: 单指拖哪地图跟哪, 一拖就解除跟随(导航中 12 秒后自动回来)。 */
+var pointers={},pinchPrev=null,downAt=0,downX=0,downY=0,moved=0;
+var pendPanX=0,pendPanY=0,dragging=false;
+var velX=0,velY=0,lastMoveT=0;                 /* 手指速度 px/ms, 惯性用 */
+var inertiaOn=false,inertiaVX=0,inertiaVY=0;
+var zoomAnim=null;                             /* {dist,sx,sy} 双击放大动画目标 */
+var lastTapAt=0,lastTapX=0,lastTapY=0;
+function ptrList(){return Object.keys(pointers).map(function(k){return pointers[k]})}
+function stopInertia(){inertiaOn=false;inertiaVX=inertiaVY=0}
+function panBy(dx,dy){
+  var s=2*cam.dist*Math.tan(FOV/2)/Math.max(1,viewH);
+  /* 俯仰透视下纵向地面米/像素比横向大 1/sin(pitch) 倍, 不补就会手指拖着地图跑 */
+  var sy=s/Math.max(0.45,Math.sin(cam.pitch));
+  var rx=Math.cos(cam.yaw),rz=-Math.sin(cam.yaw);        // 屏幕右(地面)
+  var fx=-Math.sin(cam.yaw),fz=-Math.cos(cam.yaw);       // 屏幕上/前方(地面)
+  cam.tx+=-rx*dx*s+fx*dy*sy;
+  cam.tz+=-rz*dx*s+fz*dy*sy;
+  if(follow){
+    setFollow(false);
+    /* 导航中误拖/想看前方: 暂停跟随 12 秒后自动回来, 不用开车时再去点小按钮 */
+    if(navigating){followResumeAt=Date.now()+12000;pill("已暂停跟随，12 秒后自动回来")}
+  }
+  manualCamUntil=Date.now()+15000; /* 手动拖过, 航向朝上/速度缩放先别抢 */
+  scheduleLoad(false,true);
+}
+function zoomAt(sx,sy,factor){ /* 以手指/光标下的地面点为锚缩放, 那一点不漂移 */
+  var before=follow?null:groundAt(sx,sy); /* 跟随时只改距离, 中心仍锁定位点 */
+  cam.dist*=factor;clampCam();
+  if(before){
+    var after=groundAt(sx,sy);
+    if(after){
+      var b=toLocal(before.lat,before.lon),a=toLocal(after.lat,after.lon);
+      cam.tx+=b.x-a.x;cam.tz+=b.z-a.z;
+    }
+  }
+  manualCamUntil=Date.now()+20000;lastInteractAt=Date.now();
+  scheduleLoad(false,true);
+}
+function stepGestureAnim(t){ /* frame() 每帧调用: 惯性滑行 + 双击放大动画 */
+  var dt=Math.min(50,Math.max(1,t-(stepGestureAnim._t||t)));
+  stepGestureAnim._t=t;
+  if(zoomAnim){
+    var ratio=zoomAnim.dist/cam.dist;
+    if(Math.abs(Math.log(ratio))<0.02){zoomAt(zoomAnim.sx,zoomAnim.sy,ratio);zoomAnim=null}
+    else zoomAt(zoomAnim.sx,zoomAnim.sy,Math.pow(ratio,Math.min(1,dt/70)));
+    lastInteractAt=Date.now();
+  }
+  if(inertiaOn){
+    if(follow||ptrList().length){stopInertia();return} /* 跟随回来/手指再落下就停, 不打架 */
+    panBy(inertiaVX*dt,inertiaVY*dt);
+    var decay=Math.exp(-dt/240); /* 摩擦: 约 0.7 秒滑停, 像常规地图 */
+    inertiaVX*=decay;inertiaVY*=decay;
+    lastInteractAt=Date.now();
+    if(Math.hypot(inertiaVX,inertiaVY)<0.02){stopInertia();scheduleLoad()}
+  }
+}
+var pendingTap=null,tapConfirmTimer=0,lastLockPillAt=0;
+function hideTapConfirm(){
+  pendingTap=null;
+  var el=$("tapConfirm");if(el)el.style.display="none";
+  if(tapConfirmTimer){clearTimeout(tapConfirmTimer);tapConfirmTimer=0}
+}
+function showTapConfirm(ll){
+  pendingTap=ll;
+  var el=$("tapConfirm");if(el)el.style.display="flex";
+  if(tapConfirmTimer)clearTimeout(tapConfirmTimer);
+  tapConfirmTimer=setTimeout(hideTapConfirm,9000); /* 不确认自动消失, 不挡地图 */
+}
+function onDown(id,x,y){
+  stopInertia();zoomAnim=null;
+  pointers[id]={x:x,y:y};
+  if(ptrList().length===1){
+    downAt=Date.now();downX=x;downY=y;moved=0;
+    dragging=false;pendPanX=pendPanY=0;velX=velY=0;lastMoveT=Date.now();
+    pinchPrev=null;
+  }else{ /* 第二指落下: 不再算点选, 并立刻建捏合基线, 第一帧移动就缩放不空转 */
+    moved=999;dragging=true;
+    var l=ptrList();
+    if(l.length===2)pinchPrev={d:Math.hypot(l[0].x-l[1].x,l[0].y-l[1].y),
+      mx:(l[0].x+l[1].x)/2,my:(l[0].y+l[1].y)/2,
+      ang:Math.atan2(l[1].y-l[0].y,l[1].x-l[0].x)};
+    else pinchPrev=null;
+  }
+  lastInteractAt=Date.now();
+}
+function onMove(id,x,y,buttons){
+  var p=pointers[id];if(!p)return;
+  var dx=x-p.x,dy=y-p.y;
+  p.x=x;p.y=y;
+  lastInteractAt=Date.now();
+  var list=ptrList(),now=Date.now();
+  if(list.length===1){
+    moved+=Math.abs(dx)+Math.abs(dy);
+    if(buttons===2){ /* 仅桌面右键拖=旋转/俯仰, 触摸永远走平移 */
+      cam.yaw-=dx*0.0052;cam.pitch+=dy*0.0042;clampCam();
+      manualCamUntil=now+15000;return;
+    }
+    var fresh=false;
+    if(!dragging){
+      pendPanX+=dx;pendPanY+=dy;
+      if(Math.hypot(pendPanX,pendPanY)<6)return; /* 阈值内算点选/手抖: 不平移、不解除跟随 */
+      dragging=true;fresh=true;
+      dx=pendPanX;dy=pendPanY;pendPanX=pendPanY=0;
+    }
+    panBy(dx,dy); /* 一拖就平移并自动解除跟随 */
+    if(fresh){velX=velY=0;lastMoveT=now}
+    else{
+      var dt=Math.max(1,now-lastMoveT);lastMoveT=now;
+      velX=velX*0.65+(dx/dt)*0.35;velY=velY*0.65+(dy/dt)*0.35;
+    }
+  }else if(list.length===2){
+    moved+=10;dragging=true;manualCamUntil=now+20000;
+    var a=list[0],b=list[1];
+    var d=Math.hypot(a.x-b.x,a.y-b.y),mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+    var ang=Math.atan2(b.y-a.y,b.x-a.x);
+    if(pinchPrev){
+      panBy(mx-pinchPrev.mx,my-pinchPrev.my);          /* 双指一起拖=平移 */
+      if(d>10&&pinchPrev.d>10)zoomAt(mx,my,pinchPrev.d/d); /* 捏合=以双指中点缩放 */
+      var da=ang-pinchPrev.ang;
+      da=Math.atan2(Math.sin(da),Math.cos(da));
+      if(Math.abs(da)<0.6){cam.yaw+=da;clampCam()}    /* 双指扭转=旋转, 地图跟手指转 */
+    }
+    pinchPrev={d:d,mx:mx,my:my,ang:ang};
+  }
+}
+function onUp(id,x,y,cancelled){
+  var was=ptrList().length;
+  delete pointers[id];
+  pinchPrev=null;
+  var now=Date.now();lastInteractAt=now;
+  if(was===2){ /* 双指变单指: 剩余手指接着拖不跳变, 也不误判点选 */
+    moved=999;dragging=true;velX=velY=0;lastMoveT=now;return;
+  }
+  if(was!==1)return;
+  if(!cancelled&&moved<10&&now-downAt<400){
+    if(now-lastTapAt<340&&Math.hypot(x-lastTapX,y-lastTapY)<70){
+      lastTapAt=0;hideTapConfirm(); /* 双击放大, 不是选目的地 */
+      zoomAnim={dist:Math.max(170,cam.dist*0.45),sx:x,sy:y};
+      return;
+    }
+    lastTapAt=now;lastTapX=x;lastTapY=y;
+    /* 防误触: 导航中/高速移动时点地图不改目的地(旧版一碰就停导航重规划);
+       平时点选也要大按钮确认, 颠簸/口袋/手滑不会直接改路线 */
+    if(navigating||((myPos&&myPos.speed)||0)>8){
+      if(now-lastLockPillAt>8000){lastLockPillAt=now;
+        pill(navigating?"导航中点地图不会改目的地，先结束导航再选":"移动中已锁定选点，停稳后再点")}
+    }else{
+      var ll=groundAt(x,y);
+      if(ll&&Math.abs(ll.lat)<85)showTapConfirm(ll);
+    }
+    return;
+  }
+  if(!cancelled&&dragging&&now-lastMoveT<90){ /* 甩手松开: 带惯性滑行 */
+    var sp=Math.hypot(velX,velY);
+    if(sp>0.12){
+      var cap=Math.min(1,2.4/sp);
+      inertiaVX=velX*cap;inertiaVY=velY*cap;inertiaOn=true;
+      stepGestureAnim._t=0;
+      return;
+    }
+  }
+  scheduleLoad();
+}
+if(window.PointerEvent){
+  canvas.addEventListener("pointerdown",function(e){
+    /* setPointerCapture 在个别 WebView 会抛错, 旧版没兜住会让整段手势注册不进去 */
+    try{canvas.setPointerCapture(e.pointerId)}catch(err){}
+    if(e.preventDefault)e.preventDefault();
+    onDown(e.pointerId,e.clientX,e.clientY);
+  });
+  canvas.addEventListener("pointermove",function(e){
+    onMove(e.pointerId,e.clientX,e.clientY,e.buttons)});
+  canvas.addEventListener("pointerup",function(e){
+    onUp(e.pointerId,e.clientX,e.clientY,false)});
+  canvas.addEventListener("pointercancel",function(e){
+    onUp(e.pointerId,e.clientX,e.clientY,true)});
+}else{ /* 老 WebView 无 Pointer Events 时的触摸兜底, 同一套手势逻辑 */
+  canvas.addEventListener("touchstart",function(e){e.preventDefault();
+    for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i];
+      onDown(t.identifier,t.clientX,t.clientY)}},{passive:false});
+  canvas.addEventListener("touchmove",function(e){e.preventDefault();
+    for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i];
+      onMove(t.identifier,t.clientX,t.clientY,1)}},{passive:false});
+  canvas.addEventListener("touchend",function(e){e.preventDefault();
+    for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i];
+      onUp(t.identifier,t.clientX,t.clientY,false)}},{passive:false});
+  canvas.addEventListener("touchcancel",function(e){e.preventDefault();
+    for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i];
+      onUp(t.identifier,t.clientX,t.clientY,true)}},{passive:false});
+}
+canvas.addEventListener("wheel",function(e){
+  e.preventDefault();
+  zoomAt(e.clientX,e.clientY,Math.exp(e.deltaY*0.0012)); /* 朝光标缩放 */
+},{passive:false});
+canvas.addEventListener("contextmenu",function(e){e.preventDefault()});
+
+/* ---------- 原生回调 ---------- */
+function maybeRebase(lat,lon){
+  if(hav({lat:lat,lon:lon},origin)<=25000)return false;
+  origin={lat:lat,lon:lon};
+  loaded=null;uploadCloud("map",[],false);
+  buildGrid();buildMarkers();buildRouteCloud();
+  return true;
+}
+window.onNativeLocation=function(lat,lon,acc,bearing,speed){
+  var first=!myPos;
+  /* 速度/航向旧版直接丢弃: 它们决定播报提前量、航向朝上、缩放和驾驶锁定 */
+  var prev=myPos;
+  var spd=(speed!=null&&speed>=0)?speed:(prev?prev.speed||0:0);
+  if(prev&&prev.speed!=null)spd=prev.speed*0.55+spd*0.45;
+  var brg=(bearing!=null&&bearing>=0&&spd>0.8)?bearing:(prev?prev.bearing:-1);
+  myPos={lat:lat,lon:lon,acc:acc,speed:spd,bearing:brg};
+  var q=$("q"); /* 高速移动锁搜索框防驾驶打字, 停稳自动恢复(乘客可等红灯/停车) */
+  if(q){var lock=spd>8;
+    if(q.disabled!==lock){q.disabled=lock;
+      q.placeholder=lock?"移动中锁定搜索，停稳后可用":"搜全国任意目的地，如：北京南站";}}
+  if(first){
+    var rebased=maybeRebase(lat,lon);
+    buildMarkers();
+    setStatus("已定位"+(acc>0?"（精度约 "+Math.round(acc)+" 米）":"")+"，起点已换成您的位置。");
+    if(!dest&&!navigating)centerOn(lat,lon,1050);
+    else if(rebased)scheduleLoad(true);
+    if(dest&&routeFromDefault&&!navigating)planRoute(false);
+  }
+  buildMe();
+  if(follow&&needLoad())scheduleLoad(false);
+  if(navigating)guidance();
+};
+window.onNativeLocStatus=function(msg){
+  if(msg&&!myPos)setStatus(msg+"。单指拖动平移，双指捏合缩放/旋转，双击放大，点地图选目的地会先确认防误触。");
+};
+window.onNativeSearch=function(id,json){var cb=pendingSearch[id];delete pendingSearch[id];if(cb)cb(json)};
+window.onNativeRoute=function(id,json){var cb=pendingRoute[id];delete pendingRoute[id];if(cb)cb(json)};
+window.initNav=function(destName,nearby){
+  if(destName){
+    $("q").value=destName;
+    doSearch(destName,!!nearby,!nearby);
+  }
+};
+
+/* ---------- 搜索 ---------- */
+var searchInFlightKey="",routeInFlightKey="";
+function doSearch(q,nearby,autoPick){
+  q=(q||"").trim();if(!q)return;
+  var key=q+"|"+(nearby?1:0);
+  if(key===searchInFlightKey)return; /* 连点搜索不重复打接口/耗流量 */
+  searchInFlightKey=key;
+  setStatus("正在搜索「"+q+"」…");
+  var s=startPos(),id=++reqSeq;
+  pendingSearch[id]=function(json){
+    if(searchInFlightKey===key)searchInFlightKey="";
+    var arr;try{arr=typeof json==="string"?JSON.parse(json):json}catch(e){arr=null}
+    if(!arr||arr.error){setStatus("先生，搜索没成功"+(arr&&arr.error?"（"+arr.error+"）":"")+"，检查一下网络再试。");return}
+    showResults(arr);
+    if(!arr.length){setStatus("没找到「"+q+"」，换个说法试试，或直接点地图选目的地。");return}
+    if(autoPick){
+      var r=arr[0];
+      $("results").style.display="none";
+      setDest(parseFloat(r.lat),parseFloat(r.lon),shortName(r));
+      setStatus("已选第一个结果「"+shortName(r)+"」，不对的话重新搜索换一个。");
+    }else setStatus("找到 "+arr.length+" 个「"+q+"」，点一个我带您过去。");
+  };
+  if(window.Bridge&&Bridge.search)Bridge.search(q,s.lat,s.lon,!!nearby,id);
+  else{
+    var u="https://nominatim.openstreetmap.org/search?q="+encodeURIComponent(q)
+      +"&format=json&limit=8&accept-language=zh-CN&addressdetails=1";
+    if(nearby)u+="&viewbox="+(s.lon-0.18)+","+(s.lat+0.15)+","+(s.lon+0.18)+","+(s.lat-0.15)+"&bounded=0";
+    fetch(u).then(function(r){return r.text()}).then(function(t){window.onNativeSearch(id,t)})
+      .catch(function(e){window.onNativeSearch(id,JSON.stringify({error:String(e)}))});
+  }
+}
+function shortName(r){
+  if(r.name)return r.name;
+  var d=(r.display_name||"").split(",")[0].trim();
+  return d||"目的地";
+}
+function showResults(arr){
+  var box=$("results");box.innerHTML="";box.style.display=arr.length?"block":"none";
+  searchResults=arr.map(function(r){return{lat:parseFloat(r.lat),lon:parseFloat(r.lon)}});
+  buildMarkers();
+  arr.forEach(function(r){
+    var lat=parseFloat(r.lat),lon=parseFloat(r.lon),name=shortName(r);
+    var d=hav(startPos(),{lat:lat,lon:lon});
+    var div=document.createElement("div");div.className="res";
+    div.innerHTML="<b>"+esc(name)+"</b><span class='d'>"+fmtDist(d)+"</span><span>"+esc(r.display_name||"")+"</span>";
+    div.onclick=function(){box.style.display="none";setDest(lat,lon,name)};
+    box.appendChild(div);
+  });
+  if(arr.length>1){
+    var list=searchResults.concat([startPos()]);
+    fitLatLons(list,700);
+  }
+}
+
+/* ---------- 目的地与路线 ---------- */
+function setDest(lat,lon,name){
+  dest={lat:lat,lon:lon,name:name||"目的地"};
+  stopNav(false);
+  searchResults=[];
+  buildMarkers();
+  if(hav(dest,origin)>25000&&hav(dest,startPos())<25000)maybeRebase(dest.lat,dest.lon);
+  planRoute(false);
+}
+function planRoute(silent){
+  if(!dest)return;
+  var s=startPos();routeFromDefault=!myPos;
+  var key=mode+"|"+s.lat.toFixed(4)+","+s.lon.toFixed(4)+"|"
+    +dest.lat.toFixed(5)+","+dest.lon.toFixed(5);
+  if(key===routeInFlightKey)return; /* 同起终点在途不重复规划 */
+  routeInFlightKey=key;
+  if(!silent)setStatus("正在规划"+(mode==="car"?"驾车":"步行")+"路线到「"+dest.name+"」"
+    +(routeFromDefault?"（起点暂用默认位置）":"")+"…");
+  var id=++reqSeq;
+  pendingRoute[id]=function(json){
+    if(routeInFlightKey===key)routeInFlightKey="";
+    var j;try{j=typeof json==="string"?JSON.parse(json):json}catch(e){j=null}
+    if(!j||j.error||!j.routes||!j.routes.length){
+      setStatus("先生，路线没规划出来"+(j&&j.error?"（"+j.error+"）":"（这个地方可能走不通）")
+        +"，换个目的地或点地图选近一点的位置试试。");
+      $("navBtn").disabled=true;return;
+    }
+    drawRoute(j.routes[0],silent);
+  };
+  if(window.Bridge&&Bridge.route)Bridge.route(mode,s.lat,s.lon,dest.lat,dest.lon,id);
+  else{
+    var profile=mode==="car"?"routed-car":"routed-foot";
+    var u="https://routing.openstreetmap.de/"+profile+"/route/v1/driving/"
+      +s.lon+","+s.lat+";"+dest.lon+","+dest.lat
+      +"?overview=full&geometries=geojson&steps=true";
+    fetch(u).then(function(r){return r.text()}).then(function(t){window.onNativeRoute(id,t)})
+      .catch(function(e){window.onNativeRoute(id,JSON.stringify({error:String(e)}))});
+  }
+}
+var MOD={left:"左转",right:"右转","slight left":"稍向左","slight right":"稍向右",
+  "sharp left":"急左转","sharp right":"急右转",straight:"直行",uturn:"掉头"};
+var DIR=["北","东北","东","东南","南","西南","西","西北"];
+function stepText(st){
+  var m=st.maneuver||{},type=m.type||"",mod=MOD[m.modifier]||"",name=st.name||"";
+  var into=name?("进入"+name):"";
+  switch(type){
+    case "depart":return "出发"+(m.bearing_after!=null?"，向"+DIR[Math.round(m.bearing_after/45)%8]:"")+(name?"沿"+name:"")+"走";
+    case "arrive":return "到达目的地"+(mod==="left"?"（在您的左手边）":mod==="right"?"（在您的右手边）":"");
+    case "turn":return (mod||"转弯")+into;
+    case "continue":return "继续直行"+into;
+    case "new name":return "继续前行"+into;
+    case "merge":return "并入"+(name||"主路");
+    case "ramp":return (mod?mod+"":"")+"上匝道"+into;
+    case "fork":return "在分岔口"+(mod||"直行")+into;
+    case "end of road":return "到路口"+(mod||"转弯")+into;
+    case "roundabout":case "rotary":return "进环岛"+(m.exit?"，第 "+m.exit+" 个出口出":"")+into;
+    case "exit roundabout":case "exit rotary":return "出环岛"+into;
+    case "use lane":return "按车道行驶"+into;
+    case "notification":return "注意路况变化"+into;
+    default:return (mod||"继续前行")+into;
+  }
+}
+function shortText(st){
+  var m=st.maneuver||{};
+  if(m.type==="arrive")return "到达目的地";
+  if(m.type==="roundabout"||m.type==="rotary")return "进环岛"+(m.exit?"第"+m.exit+"个出口出":"");
+  if(MOD[m.modifier])return MOD[m.modifier];
+  return stepText(st);
+}
+function drawRoute(route,silent){
+  routeTotal={dist:route.distance||0,dur:route.duration||0};
+  routeCoords=(route.geometry&&route.geometry.coordinates||[])
+    .map(function(c){return{lat:c[1],lon:c[0]}});
+  buildRouteCloud();
+  steps=[];
+  (route.legs||[]).forEach(function(leg){(leg.steps||[]).forEach(function(st){
+    var loc=(st.maneuver&&st.maneuver.location)||[dest.lon,dest.lat];
+    steps.push({lat:loc[1],lon:loc[0],dist:st.distance||0,dur:st.duration||0,
+      text:stepText(st),short:shortText(st),type:(st.maneuver||{}).type||""});
+  })});
+  nextIdx=steps.length>1?1:0;announced={};
+  var sum=$("summary");sum.style.display="block";
+  sum.innerHTML=esc(dest.name)+" · <span>"+fmtDist(routeTotal.dist)+"</span> · 约 <span>"
+    +fmtDur(routeTotal.dur)+"</span>（"+(mode==="car"?"驾车":"步行")+"）";
+  setStatus(routeFromDefault
+    ?"路线按默认位置为起点规划；定位成功后会自动按您的位置重规划。点「开始导航」跟着走。"
+    :"路线好了，先生。点「开始导航」我跟着您的位置提醒转弯。");
+  var sh=$("stepsHead"),sb=$("steps");
+  sh.style.display="block";sb.style.display=navigating?"none":"block";
+  sh.textContent="转向步骤（"+steps.length+" 步）▾";
+  sb.innerHTML=steps.map(function(st,i){
+    return '<div class="step"><div class="n">'+(i+1)+'</div><div>'+esc(st.text)+'</div>'
+      +'<div class="d">'+(st.dist>0?fmtDist(st.dist):"")+'</div></div>';
+  }).join("");
+  $("navBtn").disabled=false;
+  if(!navigating&&routeCoords.length)fitLatLons(routeCoords,680);
+  var key=dest.name+"|"+mode+"|"+Math.round(routeTotal.dist);
+  if(!silent&&key!==announcedKey){
+    announcedKey=key;
+    announce("先生，去"+dest.name+"的"+(mode==="car"?"驾车":"步行")+"路线好了，全程"
+      +fmtDist(routeTotal.dist)+"，大约"+fmtDur(routeTotal.dur)
+      +(routeFromDefault?"。还没定位到您，先按默认位置算的。":"。点开始导航，我跟着提醒您。"));
+  }
+  if(navigating)updateGuide();
+}
+
+/* ---------- 实时导航 ---------- */
+function setFollow(v){follow=v;$("followBtn").className=v?"on":""}
+function startNav(){
+  if(!dest||!steps.length)return;
+  navigating=true;nextIdx=steps.length>1?1:0;announced={};
+  offRouteStreak=0;followResumeAt=0;manualCamUntil=0;
+  document.body.classList.add("navigating");
+  setFollow(true);notifyNavState();hideTapConfirm();
+  $("navBtn").textContent="结束导航";
+  $("steps").style.display="none";
+  $("guide").style.display="block";
+  cam.dist=mode==="car"?980:640;cam.pitch=Math.max(cam.pitch,0.92);clampCam();
+  if(myPos)centerOn(myPos.lat,myPos.lon);
+  /* 只说一句: 旧版没定位时连说两句, 开车听不清还吵 */
+  speak(myPos?("开始导航。"+(steps[0]?steps[0].text+"，":"")+"全程"+fmtDist(routeTotal.dist)+"。")
+             :"开始导航，还没定位到您，定位一成功我就开始提醒。",true);
+  updateGuide(true);
+}
+function stopNav(say){
+  if(!navigating)return;
+  navigating=false;followResumeAt=0;
+  document.body.classList.remove("navigating");
+  notifyNavState();
+  $("navBtn").textContent="开始导航";
+  $("guide").style.display="none";
+  if(say)speak("好的，先生，导航结束了。",true);
+}
+function remaining(){
+  if(!myPos||nextIdx>=steps.length)return routeTotal.dist;
+  var r=hav(myPos,steps[nextIdx]);
+  for(var i=nextIdx;i<steps.length;i++)r+=steps[i].dist;
+  return r;
+}
+var lastGuideAt=0;
+function updateGuide(force){
+  var g=$("guide");
+  if(!navigating)return;
+  if(!force&&Date.now()-lastGuideAt<800)return; /* GPS 每秒来, 大字 0.8 秒刷新足够 */
+  lastGuideAt=Date.now();
+  var rem=remaining();
+  var avg=routeTotal.dur>0?routeTotal.dist/routeTotal.dur:(mode==="car"?8:1.4);
+  var cur=(myPos&&myPos.speed)||0;
+  var speed=cur>1?Math.max(avg*0.45,Math.min(avg*1.8,cur)):avg; /* 堵车/快走时 ETA 跟着变 */
+  var eta=speed>0?rem/speed:0;
+  var html;
+  if(nextIdx<steps.length){
+    var st=steps[nextIdx],d=myPos?hav(myPos,st):st.dist;
+    html=esc(st.type==="arrive"?"即将到达目的地":"前方 "+fmtDist(d)+" "+st.short)
+      +"<small>剩余 "+fmtDist(rem)+" · 约 "+fmtDur(eta)+" · "+esc(dest?dest.name:"")+"</small>";
+  }else html="已到达目的地附近<small>剩余 "+fmtDist(rem)+"</small>";
+  if(g._h!==html){g._h=html;g.innerHTML=html}
+}
+function distToRoute(){
+  if(!myPos||routeCoords.length<2)return 0;
+  var best=1e12,kx2=111320*Math.cos(myPos.lat*Math.PI/180),ky2=110540;
+  var px=myPos.lon*kx2,py=myPos.lat*ky2;
+  for(var i=0;i<routeCoords.length-1;i++){
+    var ax=routeCoords[i].lon*kx2,ay=routeCoords[i].lat*ky2;
+    var bx=routeCoords[i+1].lon*kx2,by=routeCoords[i+1].lat*ky2;
+    var dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
+    var t=L2?Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/L2)):0;
+    var ex=ax+t*dx-px,ey=ay+t*dy-py,d=ex*ex+ey*ey;
+    if(d<best)best=d;
+  }
+  return Math.sqrt(best);
+}
+var offRouteStreak=0,lastOffRouteSpeakAt=0;
+function guidance(){
+  if(!dest||!myPos)return;
+  var spd=myPos.speed||0,acc=myPos.acc>0?myPos.acc:20;
+  var fast=mode==="car"||spd>8; /* 忘切驾车模式时按实际速度播报, 不按步行提前量 */
+  /* 到达半径随精度/模式: 驾车 40 米、步行 25 米, GPS 粗时放宽但封顶防隔街误报 */
+  var arriveR=Math.min(60,Math.max(fast?40:25,acc));
+  if(hav(myPos,dest)<arriveR){
+    stopNav(false);
+    announce("先生，已到达"+dest.name+"附近，导航结束。");
+    setStatus("已到达目的地附近，先生。");
+    return;
+  }
+  /* 偏航: 步行 45 米/驾车 75 米, 且连续 2 次定位都偏才重规划(GPS 漂移不误报);
+     重规划冷却 45 秒, 语音 90 秒最多一次, 不连环吵 */
+  var offR=fast?75:45;
+  if(routeCoords.length>1&&acc<60&&distToRoute()>offR){
+    offRouteStreak++;
+    if(offRouteStreak>=2&&Date.now()-lastReplan>45000){
+      lastReplan=Date.now();offRouteStreak=0;
+      if(Date.now()-lastOffRouteSpeakAt>90000){
+        lastOffRouteSpeakAt=Date.now();
+        speak("先生，您偏离路线了，我重新规划一下。",true);
+      }
+      planRoute(true);
+      return;
+    }
+  }else offRouteStreak=0;
+  /* 播报提前量按速度算: 驾车 60km/h 时旧版 120 米只剩 7 秒来不及变道;
+     步行旧版 120 米提前 90 秒又连播三次太吵。驾车远/近/现在三段, 步行近/现在两段 */
+  var farD,nearD,nowD;
+  if(fast){
+    farD=Math.max(220,Math.min(650,spd*22));
+    nearD=Math.max(80,Math.min(220,spd*8));
+    nowD=Math.max(30,Math.min(60,spd*2.2));
+  }else{
+    farD=0; /* 步行不远播 */
+    nearD=Math.max(45,Math.min(85,spd*38));
+    nowD=18;
+  }
+  while(nextIdx<steps.length){
+    var st=steps[nextIdx],d=hav(myPos,st);
+    if(d<nowD&&st.type!=="arrive"){
+      if(st.short!=="直行"&&!announced[nextIdx+"now"]){
+        announced[nextIdx+"now"]=1;
+        speak("现在"+st.short+"。",true);
+      }
+      nextIdx++;continue;
+    }
+    if(st.type!=="arrive"&&st.short!=="直行"){
+      var rd=Math.max(10,Math.round(d/10)*10);
+      if(farD&&d<=farD&&d>nearD&&!announced[nextIdx+"a"]){
+        announced[nextIdx+"a"]=1;
+        speak("前方"+rd+"米"+st.short+"。");
+      }else if(d<=nearD&&d>nowD&&!announced[nextIdx+"b"]){
+        announced[nextIdx+"b"]=1;announced[nextIdx+"a"]=1;
+        speak("前方"+rd+"米"+st.short+"。",fast);
+      }
+    }
+    break;
+  }
+  updateGuide();
+}
+
+/* ---------- 控件 ---------- */
+$("searchBtn").onclick=function(){$("results").style.display="none";doSearch($("q").value,false,false)};
+$("q").addEventListener("keydown",function(e){if(e.key==="Enter")$("searchBtn").onclick()});
+var closeArmedUntil=0;
+$("closeBtn").onclick=function(){
+  /* 已有路线时关闭要连点两次, 防走路/颠簸误触把规划好的路线关掉 */
+  if((navigating||routeCoords.length>1)&&Date.now()>closeArmedUntil){
+    closeArmedUntil=Date.now()+3000;
+    $("closeBtn").textContent="再点关闭";
+    setTimeout(function(){$("closeBtn").textContent="关闭"},3100);
+    return;
+  }
+  if(window.Bridge&&Bridge.close)Bridge.close();
+};
+$("muteBtn").onclick=function(){
+  muted=!muted;
+  try{localStorage.setItem("jzNavMute",muted?"1":"0")}catch(e){}
+  syncMuteUI();
+  pill(muted?"语音播报已关，只看大字引导":"语音播报已开");
+};
+$("tapGo").onclick=function(){
+  if(!pendingTap)return;
+  var ll=pendingTap;hideTapConfirm();
+  $("results").style.display="none";
+  setDest(ll.lat,ll.lon,"地图选点");
+  setStatus("目的地已设为地图选点，正在规划路线。");
+};
+$("tapCancel").onclick=hideTapConfirm;
+$("modeFoot").onclick=function(){setMode("foot")};
+$("modeCar").onclick=function(){setMode("car")};
+function setMode(m){
+  if(mode===m||navigating)return; /* 导航中不许误触切换步行/驾车重规划 */
+  mode=m;
+  $("modeFoot").className=m==="foot"?"on":"";
+  $("modeCar").className=m==="car"?"on":"";
+  announcedKey="";notifyNavState();
+  if(dest)planRoute(false);
+}
+$("followBtn").onclick=function(){
+  followResumeAt=0;
+  setFollow(!follow);
+  if(follow&&myPos)centerOn(myPos.lat,myPos.lon);
+};
+$("locBtn").onclick=function(){
+  if(window.Bridge&&Bridge.requestLocation)Bridge.requestLocation();
+  if(myPos){centerOn(myPos.lat,myPos.lon,950);setFollow(true)}
+  else setStatus("正在定位…定不到的话检查定位权限和手机定位开关，起点先用默认位置。");
+};
+$("navBtn").onclick=function(){navigating?stopNav(true):startNav()};
+$("stepsHead").onclick=function(){
+  var sb=$("steps");sb.style.display=sb.style.display==="none"?"block":"none";
+};
+$("zin").onclick=function(){lastInteractAt=Date.now();manualCamUntil=Date.now()+20000;
+  cam.dist*=0.72;clampCam();scheduleLoad(false,true)};
+$("zout").onclick=function(){lastInteractAt=Date.now();manualCamUntil=Date.now()+20000;
+  cam.dist*=1.38;clampCam();scheduleLoad(false,true)};
+$("znorth").onclick=function(){manualCamUntil=Date.now()+15000;cam.yaw=0;cam.pitch=0.88;clampCam()};
+
+/* ---------- 启动 ---------- */
+resize();
+if(initGL()){
+  buildGrid();buildMarkers();
+  requestAnimationFrame(frame);
+  loadLocalData(function(ok){scheduleLoad(!ok)});  // 先内置粒子立即渲染, 再按需 Overpass 刷新
+}else{
+  buildMarkers();
+}
+window.__navTest={cam:cam,project:project,groundAt:groundAt,toLocal:toLocal,
+  toLatLon:toLatLon,buildParticles:buildParticles,buildFromWays:buildFromWays,
+  applyLocalData:applyLocalData,overpassQL:overpassQL,
+  clouds:clouds,needLoad:needLoad,panBy:panBy,zoomAt:zoomAt,
+  getLoaded:function(){return loaded},
+  setView:function(w,h){viewW=w;viewH=h}};
+</script>
+</body>
+</html>

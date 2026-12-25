@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>VIZOR · Möbius Glass Core — Proto B</title>
+<style>
+/* Original palette / HUD parameters (skins/vizor-neural.yaml, read as reference):
+   paper #eaeef2, sidebar #e4e8ed, ink #141619, ink2 #34383f, ink3 #636972, ink4 #8d949e,
+   red #e04a3a, crimson #c0392b, orange #d96520, line rgba(18,22,28,.135),
+   dot grid 46px offset 23px 17px, radial ellipse 64% 70% at 55% 44%
+   #f7f9fb/#f1f4f7/#e6ebf0/#d4dce4/#c2ccd6, chamfer 10px, ease cubic-bezier(.16,1,.3,1) */
+:root{--paper:#eaeef2;--sidebar:#e4e8ed;--surface:#fff;--ink:#141619;--ink2:#34383f;--ink3:#636972;--ink4:#8d949e;
+--line:rgba(18,22,28,.135);--line2:rgba(18,22,28,.085);--lineS:rgba(18,22,28,.28);--red:#e04a3a;--crimson:#c0392b;--orange:#d96520;
+--din:"DIN Next LT Pro",Bahnschrift,"HarmonyOS Sans SC","Segoe UI",sans-serif;
+--sans:"HarmonyOS Sans SC","Segoe UI Variable Text","Microsoft YaHei UI","Segoe UI",sans-serif;
+--mono:"JetBrains Mono","Cascadia Mono",Consolas,ui-monospace,monospace;--ease:cubic-bezier(.16,1,.3,1);
+--ch:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px))}
+*{box-sizing:border-box;margin:0}html,body{height:100%}
+body{font-family:var(--sans);color:var(--ink);overflow:hidden;-webkit-font-smoothing:antialiased;
+background-color:var(--paper);
+background-image:radial-gradient(circle,rgba(64,74,86,.25) .9px,transparent 1.3px),
+radial-gradient(ellipse 64% 70% at 55% 44%,#f7f9fb 0%,#f1f4f7 28%,#e6ebf0 60%,#d4dce4 84%,#c2ccd6 100%);
+background-size:46px 46px,100% 100%;background-position:23px 17px,0 0}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#gl:active{cursor:grabbing}
+.glow{position:fixed;left:50%;top:46%;width:min(72vmin,760px);aspect-ratio:1;transform:translate(-50%,-50%);
+background:radial-gradient(circle,rgba(224,74,58,.20) 0%,rgba(224,74,58,.07) 34%,transparent 66%);filter:blur(6px);pointer-events:none}
+.hud{position:fixed;inset:0;pointer-events:none;z-index:3}
+.top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;padding:18px 22px}
+.brand{font-family:var(--din);letter-spacing:.34em;font-size:13px;font-weight:600}
+.brand b{color:var(--red);font-weight:600}.brand small{display:block;margin-top:6px;letter-spacing:.42em;font-size:8.5px;color:var(--ink3);font-weight:500}
+.clock{text-align:right;font-family:var(--din);font-variant-numeric:tabular-nums}
+.clock .t{font-size:30px;line-height:1;letter-spacing:.08em}.clock .d{margin-top:5px;font-size:9px;letter-spacing:.32em;color:var(--ink3)}
+.clock .d i{display:inline-block;width:18px;height:1.5px;background:var(--red);vertical-align:middle;margin-right:8px}
+.panel{position:absolute;top:50%;transform:translateY(-52%);width:196px;padding:14px 16px 10px;
+background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.42));clip-path:var(--ch);
+box-shadow:inset 0 0 0 1px var(--line2);backdrop-filter:blur(14px) saturate(1.15)}
+.panel.L{left:22px}.panel.R{right:22px;text-align:left}
+.panel h3{font-family:var(--din);font-size:9px;letter-spacing:.24em;color:var(--ink3);font-weight:500;
+padding-bottom:9px;margin-bottom:9px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+.panel h3 em{font-style:normal;color:var(--red)}
+.row{display:flex;justify-content:space-between;align-items:baseline;padding:5.5px 0;border-bottom:1px solid var(--line2);
+font-family:var(--din);font-size:9.5px;letter-spacing:.16em;color:var(--ink3)}
+.row:last-child{border:0}.row b{font-size:12px;letter-spacing:.05em;color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+.row b.red{color:var(--crimson)}.bar{height:2px;background:rgba(18,22,28,.10);margin:2px 0 7px;position:relative}
+.bar i{position:absolute;inset:0;right:auto;background:linear-gradient(90deg,var(--ink),var(--ink) 62%,var(--red) 62%,var(--red))}
+.ring{position:absolute;left:50%;top:46%;width:min(78vmin,820px);aspect-ratio:1;transform:translate(-50%,-50%)}
+.ring svg{width:100%;height:100%;overflow:visible;animation:spin 90s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.deg{position:absolute;font-family:var(--din);font-size:9px;letter-spacing:.2em;color:var(--ink4)}
+.title{position:absolute;left:50%;bottom:4.5vh;transform:translateX(-50%);text-align:center;width:max-content;max-width:92vw}
+.title .logo{font-family:var(--din);font-size:clamp(34px,6vmin,58px);font-weight:700;letter-spacing:.30em;text-indent:.30em;line-height:1}
+.title .logo span{color:#b81d24}
+.title .sub{margin-top:14px;padding-top:11px;font-family:var(--din);font-size:9px;letter-spacing:.42em;text-indent:.42em;color:var(--ink3);
+background:linear-gradient(var(--red),var(--red)) center top/18px 1.5px no-repeat,
+linear-gradient(90deg,transparent,rgba(18,22,28,.28) 30%,rgba(18,22,28,.28) 70%,transparent) center top/100% 1px no-repeat}
+.title p{margin-top:10px;font-size:12.5px;letter-spacing:.06em;color:var(--ink2)}
+.foot{position:absolute;left:22px;right:22px;bottom:16px;display:flex;justify-content:space-between;
+font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--ink4)}
+.foot b{color:var(--crimson);font-weight:500}
+.corner{position:absolute;width:18px;height:18px;border-color:var(--lineS);border-style:solid;border-width:0}
+.c1{top:64px;left:22px;border-top-width:1px;border-left-width:1px}.c2{top:64px;right:22px;border-top-width:1px;border-right-width:1px}
+.c3{bottom:44px;left:22px;border-bottom-width:1px;border-left-width:1px}.c4{bottom:44px;right:22px;border-bottom-width:1px;border-right-width:1px}
+#fallback{display:none;position:fixed;inset:0;place-items:center;z-index:5;text-align:center;padding:24px}
+#fallback .o{width:min(62vmin,420px);aspect-ratio:1;border-radius:50%;margin:0 auto 18px;
+background:conic-gradient(from 210deg,transparent 0 18%,rgba(224,74,58,.75) 30%,rgba(255,255,255,.9) 42%,rgba(20,22,25,.55) 55%,transparent 72%);
+-webkit-mask:radial-gradient(circle,transparent 58%,#000 59% 76%,transparent 77%);mask:radial-gradient(circle,transparent 58%,#000 59% 76%,transparent 77%)}
+/* portrait / narrow: panels collapse to a bottom strip, core moves up, nothing clipped */
+@media (orientation:portrait),(max-width:820px){
+ .ring{top:40%;width:min(94vw,62vh)} .glow{top:40%}
+ .panel{top:auto;bottom:118px;transform:none;width:calc(50% - 26px);padding:10px 12px 6px}
+ .panel.L{left:16px}.panel.R{right:16px}.panel .hide{display:none}
+ .title{bottom:26px}.title p{display:none}.title .logo{font-size:34px}
+ .foot{display:none}.clock .t{font-size:22px}.brand{font-size:11px}
+ .c3,.c4{display:none}
+}
+@media (max-width:400px){.panel{display:none}}
+@media (orientation:portrait){.ring{top:37%;width:min(96vw,58vh)}.glow{top:37%}.title{bottom:9vh}.panel{bottom:19vh}}
+@media (prefers-reduced-motion:reduce){.ring svg{animation:none}}
+</style></head><body>
+<div class="glow"></div><canvas id="gl" aria-label="VIZOR Möbius glass core"></canvas>
+<div id="fallback"><div><div class="o"></div><div style="font-family:var(--din);letter-spacing:.3em">VIZOR CORE</div>
+<p style="margin-top:8px;color:var(--ink3);font-size:12px">WebGL 不可用，已切换静态核心（非黑屏）</p></div></div>
+
+<div class="hud">
+ <div class="top"><div class="brand">VIZOR <b>·</b> HERMES<small>NEURAL CORE / GLASS MÖBIUS</small></div>
+ <div class="clock"><div class="t" id="clock">--:--</div><div class="d"><i></i><span id="date">----</span> · PAPER</div></div></div>
+ <div class="corner c1"></div><div class="corner c2"></div><div class="corner c3"></div><div class="corner c4"></div>
+
+ <div class="ring"><svg id="ticks" viewBox="-50 -50 100 100" aria-hidden="true"></svg>
+  <span class="deg" style="left:50%;top:-14px;transform:translateX(-50%)">000°</span>
+  <span class="deg" style="right:-30px;top:50%;transform:translateY(-50%)">090°</span>
+  <span class="deg" style="left:50%;bottom:-14px;transform:translateX(-50%)">180°</span>
+  <span class="deg" style="left:-30px;top:50%;transform:translateY(-50%)">270°</span></div>
+
+ <aside class="panel L"><h3><span>01 CORE MATRIX</span><em>● LIVE</em></h3>
+  <div class="row"><span>TOK / S</span><b id="toks">--</b></div><div class="bar"><i style="width:68%"></i></div>
+  <div class="row"><span>TTFT</span><b>— ms</b></div>
+  <div class="row hide"><span>02 WAVEFORM</span><b>▁▃▅▃▂</b></div>
+  <div class="row hide"><span>03 HELIX</span><b class="red">720°</b></div>
+  <div class="row"><span>TOPOLOGY</span><b>MÖBIUS</b></div></aside>
+
+ <aside class="panel R"><h3><span>06 ALLOCATION</span><em>◈</em></h3>
+  <div class="row"><span>CONTEXT</span><b id="ctx">--%</b></div><div class="bar"><i style="width:42%"></i></div>
+  <div class="row"><span>04 SUBSYSTEM</span><b>READY</b></div>
+  <div class="row hide"><span>05 ATTITUDE</span><b id="att">0.0°</b></div>
+  <div class="row hide"><span>07 UPLINK</span><b class="red">PAPER</b></div>
+  <div class="row"><span>08 KERNEL</span><b>OK</b></div></aside>
+
+ <div class="title"><div class="logo">VIZ<span>O</span>R</div><div class="sub">PERSONAL INTELLIGENCE</div>
+ <p>拖拽旋转玻璃核心 · 信号红拓扑丝线沿倒角流转</p></div>
+ <div class="foot"><span>WEBGL · FRESNEL / DISPERSION / BLOOM</span><span>CORE <b>●</b> <span id="fps">-- FPS</span></span></div>
+</div>
+
+<script>
+"use strict";
+/* HUD ticks: 72 ticks, major every 6 (30°), red index at 0° */
+(()=>{const s=document.getElementById('ticks');let h='<circle r="48.6" fill="none" stroke="rgba(18,22,28,.14)" stroke-width=".18"/>';
+for(let i=0;i<72;i++){const a=i/72*Math.PI*2,maj=i%6===0,r1=maj?45.4:46.9,r2=48.6;
+h+=`<line x1="${(Math.cos(a)*r1).toFixed(2)}" y1="${(Math.sin(a)*r1).toFixed(2)}" x2="${(Math.cos(a)*r2).toFixed(2)}" y2="${(Math.sin(a)*r2).toFixed(2)}" stroke="${i===0?'#e04a3a':maj?'rgba(18,22,28,.55)':'rgba(18,22,28,.28)'}" stroke-width="${maj?.32:.18}"/>`;}
+h+='<circle r="41.5" fill="none" stroke="rgba(18,22,28,.08)" stroke-width=".15" stroke-dasharray="1.2 2.4"/>';s.innerHTML=h;})();
+const pad=n=>String(n).padStart(2,'0');
+function clock(){const d=new Date();document.getElementById('clock').textContent=pad(d.getHours())+':'+pad(d.getMinutes());
+document.getElementById('date').textContent=d.getFullYear()+'.'+pad(d.getMonth()+1)+'.'+pad(d.getDate());}
+clock();setInterval(clock,15000);
+
+/* ---------- WebGL glass Möbius (own implementation) ---------- */
+const canvas=document.getElementById('gl');
+const gl=canvas.getContext('webgl',{alpha:true,antialias:true,depth:true,preserveDrawingBuffer:true})
+      ||canvas.getContext('experimental-webgl',{alpha:true,antialias:true});
+if(!gl){document.getElementById('fallback').style.display='grid';}
+else{
+const VS=`attribute vec3 aPos;attribute vec3 aNor;attribute vec2 aUv;
+uniform mat4 uMVP;uniform mat4 uModel;varying vec3 vN;varying vec3 vW;varying vec2 vUv;
+void main(){vec4 w=uModel*vec4(aPos,1.0);vW=w.xyz;vN=normalize(mat3(uModel[0].xyz,uModel[1].xyz,uModel[2].xyz)*aNor);
+vUv=aUv;gl_Position=uMVP*vec4(aPos,1.0);}`;
+/* env(): fake studio softboxes. Sampled 3x with per-channel IOR perturbation
+   => chromatic dispersion / RGB fringe at grazing angles. */
+const FS=`precision highp float;varying vec3 vN;varying vec3 vW;varying vec2 vUv;
+uniform float uTime;uniform vec3 uCam;uniform float uMode;uniform float uAlpha;
+vec3 env(vec3 d){
+ float h=d.y*.5+.5;
+ vec3 c=mix(vec3(.86,.84,.84),vec3(.995,.99,.985),pow(h,1.4));            /* paper studio gradient */
+ c+=vec3(1.0)*pow(max(dot(d,normalize(vec3(-.55,.75,.45))),0.0),42.0)*1.15; /* key softbox */
+ c+=vec3(.98,.94,.92)*pow(max(dot(d,normalize(vec3(.8,.15,-.35))),0.0),18.0)*.34; /* cool fill */
+ c+=vec3(.88,.20,.14)*pow(max(dot(d,normalize(vec3(.25,-.65,.7))),0.0),7.0)*.52;  /* red bounce */
+ float stripe=smoothstep(.86,.995,sin(d.x*7.0+d.y*3.0)*.5+.5);
+ c+=vec3(1.0)*stripe*.05; return c;}
+void main(){
+ vec3 N=normalize(vN); if(!gl_FrontFacing)N=-N;
+ vec3 V=normalize(uCam-vW);
+ float ndv=abs(dot(N,V));
+ float fres=pow(1.0-ndv,3.0);                       /* Fresnel */
+ float fres5=pow(1.0-ndv,5.0);
+ if(uMode>1.5){ /* bloom halo pass: fresnel shell, additive */
+   float a=fres5*.55+pow(1.0-ndv,2.0)*.10;
+   gl_FragColor=vec4(mix(vec3(.96,.55,.45),vec3(1.0,.82,.72),fres)*a,a); return; }
+ if(uMode>0.5){ /* inner filament: 720° travelling light */
+   float flow=pow(.5+.5*sin((vUv.x*2.0-uTime*.14)*6.28318),6.0);
+   vec3 c=mix(vec3(.55,.05,.04),vec3(1.0,.30,.20),flow)+vec3(1.0,.75,.6)*pow(flow,3.0)*.8;
+   gl_FragColor=vec4(c*(0.75+flow*1.5),uAlpha); return; }
+ /* glass: refraction (fake, env through band) + reflection, split per channel */
+ float disp=0.030*(0.35+fres);                       /* dispersion strength grows at rim */
+ /* R/G/B sampled explicitly (no dynamic vec indexing: strict GLSL ES drivers reject it) */
+ vec3 rdR=refract(-V,N,0.72-disp); if(dot(rdR,rdR)<.001)rdR=reflect(-V,N);
+ vec3 rdG=refract(-V,N,0.72);      if(dot(rdG,rdG)<.001)rdG=reflect(-V,N);
+ vec3 rdB=refract(-V,N,0.72+disp); if(dot(rdB,rdB)<.001)rdB=reflect(-V,N);
+ vec3 refr=vec3(env(rdR).r,env(rdG).g,env(rdB).b);
+ vec3 refl=vec3(env(reflect(-V,normalize(N-vec3(disp*.6,0.,0.)))).r,
+                env(reflect(-V,N)).g,
+                env(reflect(-V,normalize(N+vec3(disp*.6,0.,0.)))).b);
+ vec3 smoke=mix(vec3(.94,.88,.86),vec3(.66,.26,.22),.48+.24*sin(vUv.x*6.28318+1.2)); /* smoked-red crystal */
+ vec3 col=refr*smoke*1.06;
+ col=mix(col,refl,clamp(.16+fres*.95,0.0,1.0));       /* grazing -> mirror */
+ float band=pow(.5+.5*sin((vUv.x*2.0-uTime*.10)*6.28318),10.0); /* 720° soft band on chamfer */
+ float edge=smoothstep(.72,1.0,abs(vUv.y*2.0-1.0));
+ col+=vec3(1.0,.34,.24)*band*edge*.55;                /* red light travelling the rim */
+ col+=vec3(1.0)*pow(max(dot(reflect(-V,N),normalize(vec3(-.55,.75,.45))),0.0),140.0)*1.6; /* spec glint */
+ col+=(refl-refr)*fres*.18;                           /* extra RGB separation at silhouette */
+ float alpha=clamp(uAlpha+fres*.62+edge*.18,0.0,0.96);
+ gl_FragColor=vec4(col,alpha);}`;
+function sh(t,src){const s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);
+ if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){const m=gl.getShaderInfoLog(s);console.error(m);
+  const f=document.getElementById('fallback');f.style.display='grid';
+  f.querySelector('p').textContent='Shader 编译失败：'+m;throw new Error(m);}return s;}
+const prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,VS));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,FS));
+gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+const U={};['uMVP','uModel','uTime','uCam','uMode','uAlpha'].forEach(n=>U[n]=gl.getUniformLocation(prog,n));
+const aPos=gl.getAttribLocation(prog,'aPos'),aNor=gl.getAttribLocation(prog,'aNor'),aUv=gl.getAttribLocation(prog,'aUv');
+
+/* Parametric Möbius: u∈[0,2π), v∈[-w,w], half-twist. Seam wraps v -> -v. */
+const R=1.32;
+function mob(u,v){const c=Math.cos(u/2),s=Math.sin(u/2),r=R+v*c;
+ return [r*Math.cos(u),r*Math.sin(u),v*s];}
+function mobN(u,v){const e=1e-3,p=mob(u,v),pu=mob(u+e,v),pv=mob(u,v+e);
+ const a=[pu[0]-p[0],pu[1]-p[1],pu[2]-p[2]],b=[pv[0]-p[0],pv[1]-p[1],pv[2]-p[2]];
+ let n=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+ const l=Math.hypot(...n)||1;return [n[0]/l,n[1]/l,n[2]/l];}
+function band(w,nu,nv,lift){const pos=[],nor=[],uv=[],idx=[];
+ for(let i=0;i<nu;i++)for(let j=0;j<=nv;j++){const u=i/nu*Math.PI*2,v=(j/nv*2-1)*w;
+  const p=mob(u,v),n=mobN(u,v);pos.push(p[0]+n[0]*lift,p[1]+n[1]*lift,p[2]+n[2]*lift);nor.push(...n);uv.push(i/nu,j/nv);}
+ for(let i=0;i<nu;i++){const i2=(i+1)%nu;for(let j=0;j<nv;j++){
+  const a=i*(nv+1)+j,b=i*(nv+1)+j+1;
+  const c=(i2===0)?(nv-j):i2*(nv+1)+j, d=(i2===0)?(nv-j-1):i2*(nv+1)+j+1; /* seam v-flip */
+  idx.push(a,c,b,b,c,d);}}
+ return {pos,nor,uv,idx};}
+/* filament tube along a constant-v curve (closed, v flips after one loop -> trace 4π) */
+function tube(v0,rad,nu,ns){const pos=[],nor=[],uv=[],idx=[];
+ for(let i=0;i<nu;i++){const u=i/nu*Math.PI*4,p=mob(u,v0),n=mobN(u,v0);
+  const pu=mob(u+1e-3,v0);let t=[pu[0]-p[0],pu[1]-p[1],pu[2]-p[2]];const tl=Math.hypot(...t)||1;t=t.map(x=>x/tl);
+  let b=[t[1]*n[2]-t[2]*n[1],t[2]*n[0]-t[0]*n[2],t[0]*n[1]-t[1]*n[0]];
+  for(let j=0;j<=ns;j++){const a=j/ns*Math.PI*2,dir=[n[0]*Math.cos(a)+b[0]*Math.sin(a),n[1]*Math.cos(a)+b[1]*Math.sin(a),n[2]*Math.cos(a)+b[2]*Math.sin(a)];
+   pos.push(p[0]+dir[0]*rad,p[1]+dir[1]*rad,p[2]+dir[2]*rad);nor.push(...dir);uv.push(i/nu,j/ns);}}
+ for(let i=0;i<nu;i++){const i2=(i+1)%nu;for(let j=0;j<ns;j++){const a=i*(ns+1)+j,b2=a+1,c=i2*(ns+1)+j,d=c+1;idx.push(a,c,b2,b2,c,d);}}
+ return {pos,nor,uv,idx};}
+function upload(g){const mk=(arr)=>{const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.STATIC_DRAW);return buf;};
+ const ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
+ gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(g.idx),gl.STATIC_DRAW);
+ return {p:mk(g.pos),n:mk(g.nor),u:mk(g.uv),i:ib,count:g.idx.length};}
+const outer=upload(band(.44,220,22,0));          /* outer glass */
+const inner=upload(band(.30,220,16,.012));       /* inner glass layer */
+const halo =upload(band(.50,180,14,.035));       /* bloom shell */
+const fils=[-.22,0,.22].map((v,i)=>upload(tube(v,i===2?.013:.007,360,7))); /* glowing topology */
+const rims=[-.44,.44].map(v=>upload(tube(v,.012,360,7)));                            /* chamfer rims */
+
+function draw(g,mode,alpha){gl.uniform1f(U.uMode,mode);gl.uniform1f(U.uAlpha,alpha);
+ [[aPos,g.p,3],[aNor,g.n,3],[aUv,g.u,2]].forEach(([loc,buf,sz])=>{gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,sz,gl.FLOAT,false,0,0);});
+ gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,g.i);gl.drawElements(gl.TRIANGLES,g.count,gl.UNSIGNED_SHORT,0);}
+
+/* minimal mat4 */
+const M={mul:(a,b)=>{const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)
+  o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o;},
+ persp:(f,asp,n,fa)=>{const t=1/Math.tan(f/2),o=new Float32Array(16);
+  o[0]=t/asp;o[5]=t;o[10]=(fa+n)/(n-fa);o[11]=-1;o[14]=2*fa*n/(n-fa);return o;},
+ trans:(x,y,z)=>{const o=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1]);return o;},
+ rx:a=>new Float32Array([1,0,0,0,0,Math.cos(a),Math.sin(a),0,0,-Math.sin(a),Math.cos(a),0,0,0,0,1]),
+ ry:a=>new Float32Array([Math.cos(a),0,-Math.sin(a),0,0,1,0,0,Math.sin(a),0,Math.cos(a),0,0,0,0,1]),
+ rz:a=>new Float32Array([Math.cos(a),Math.sin(a),0,0,-Math.sin(a),Math.cos(a),0,0,0,0,1,0,0,0,0,1]),
+ sc:s=>new Float32Array([s,0,0,0,0,s,0,0,0,0,s,0,0,0,0,1])};
+
+let W=0,H=0,aspect=1;
+function resize(){const dpr=Math.min(devicePixelRatio||1,2);
+ W=Math.round(innerWidth*dpr);H=Math.round(innerHeight*dpr);
+ if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
+ gl.viewport(0,0,W,H);aspect=innerWidth/Math.max(1,innerHeight);}
+addEventListener('resize',resize);addEventListener('orientationchange',()=>setTimeout(resize,60));resize();
+
+let dragX=.66,dragY=-.55,down=null,velY=.12;
+canvas.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener('pointermove',e=>{if(!down)return;
+ dragY+=(e.clientX-down[0])*.006;dragX+=(e.clientY-down[1])*.006;
+ dragX=Math.max(-1.3,Math.min(1.3,dragX));down=[e.clientX,e.clientY];});
+addEventListener('pointerup',()=>down=null);
+
+const fixedT=new URLSearchParams(location.search).get('t');
+let frames=0,fpsT=performance.now();
+function frame(now){
+ const t=fixedT!==null?parseFloat(fixedT):now/1000;
+ if(!down&&fixedT===null)dragY+=.0016;                     /* slow idle rotation */
+ /* fit: portrait pulls camera back so ring never clips width; lift core in portrait */
+ const portrait=aspect<1, dist=portrait?6.4/Math.max(aspect,.42)*.72+1.2:6.5;
+ const lift=portrait?.55:.40, scale=portrait?.92:1.0;
+ const model=M.mul(M.trans(0,lift,0),M.mul(M.rx(dragX+Math.sin(t*.35)*.07),
+        M.mul(M.ry(dragY+t*.10),M.mul(M.rz(-.18),M.sc(scale)))));
+ const mvp=M.mul(M.persp(.72,aspect,.1,50),M.mul(M.trans(0,0,-dist),model));
+ gl.uniformMatrix4fv(U.uMVP,false,mvp);gl.uniformMatrix4fv(U.uModel,false,model);
+ gl.uniform3f(U.uCam,0,0,dist);gl.uniform1f(U.uTime,t);
+ gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT); /* transparent: paper CSS shows, never black */
+ gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.depthMask(false);
+
+ gl.blendFunc(gl.SRC_ALPHA,gl.ONE);                        /* bloom halo (additive shell) */
+ gl.disable(gl.CULL_FACE);draw(halo,2,1);
+ fils.forEach(f=>draw(f,1,.95));rims.forEach(f=>draw(f,1,.9)); /* inner glowing topology */
+ gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+ gl.enable(gl.CULL_FACE);
+ gl.cullFace(gl.FRONT);draw(outer,0,.30);draw(inner,0,.18); /* back faces first */
+ gl.cullFace(gl.BACK); draw(inner,0,.22);draw(outer,0,.46); /* then front faces */
+ gl.disable(gl.CULL_FACE);
+ gl.blendFunc(gl.SRC_ALPHA,gl.ONE);fils.forEach(f=>draw(f,1,.34));rims.forEach(f=>draw(f,1,.7));draw(halo,2,.55);        /* second bloom pass on top */
+ gl.depthMask(true);
+ frames++;if(now-fpsT>600){const el=document.getElementById('fps');
+  if(el)el.textContent=Math.round(frames*1000/(now-fpsT))+' FPS';frames=0;fpsT=now;
+  document.getElementById('att').textContent=(dragX*57.3).toFixed(1)+'°';}
+ if(fixedT===null)requestAnimationFrame(frame);
+}
+frame(performance.now()); /* synchronous first frame: screenshot / first paint never black */
+if(fixedT===null)requestAnimationFrame(frame);
+window.__coreReady=true;
+}
+</script></body></html>

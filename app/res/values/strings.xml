@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+ <string name="accessibility_desc">景兆手机全控：看懂屏幕、替先生点按滑动、跨App执行任务。只在下指令时操作。</string>
+ <string name="wallpaper_desc">景兆核心：红色粒子莫比乌斯环动态壁纸</string>
+</resources>
