@@ -66,7 +66,7 @@ rm -rf out; mkdir -p out/classes out/dex out/aar out/gen out/res
 "$BT/aapt2" compile --dir res -o out/res/res.zip
 "$BT/aapt2" link -o out/unsigned.apk -I "$AJ" --manifest AndroidManifest.xml out/res/res.zip \
   --java out/gen --min-sdk-version 26 --target-sdk-version 34 --version-code 28 --version-name 2.8 \
-  -A assets -0 onnx
+  -A assets -0 onnx -0 bbpe -0 fst
 "$JAVAC" -encoding UTF-8 -source 17 -target 17 -cp "$AJ:out/aar/classes.jar:$KOTLIN" \
   -d out/classes $(find src -name '*.java') $(find out/gen -name '*.java')
 "$BT/d8" --lib "$AJ" --min-api 26 --output out/dex \

@@ -34,6 +34,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     long lastMenuAt=0,lastMicAt=0; int lightMode=0; // 0正常 1强光 2暗光
     static final String[] GRADE_NAMES={"OBSIDIAN","PAPER","DIM"};
     int gradeIdx=0; View hudLine;
+    FrameLayout dormantView; TextView dormantClock;
     android.hardware.SensorManager sensorMgr; android.hardware.Sensor lightSensor; long lastLuxAt=0; float luxSmooth=-1;
     Button sendBtn,stopBtn;
     // Lane3 VIZOR 字体界面: Orbitron 窄体大写字距(Latin 标签) + NotoSansSC(中文正文), 只加载一次缓存
@@ -451,6 +452,34 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if(hudLine!=null) hudLine.setBackgroundColor(paper?0x668E0A18:(dim?0x447A6A66:0x66FF3B2A));
         if(announce) append("景兆","色阶已切到 "+GRADE_NAMES[gradeIdx]+"，先生。");
     }
+    /** 目标套件休眠时钟：核心走 dormant 协议 + Orbitron 建筑数字时钟，轻触唤醒 */
+    void toggleDormant(){
+        if(dormantView!=null){
+            final FrameLayout dv=dormantView; dormantView=null; dormantClock=null;
+            corePost("{type:'vizor-silk',dormant:false,hud:true}");
+            dv.animate().alpha(0f).setDuration(320).withEndAction(()->{
+                ViewGroup p=(ViewGroup)dv.getParent(); if(p!=null) p.removeView(dv); }).start();
+            return;
+        }
+        if(rootView==null) return;
+        corePost("{type:'vizor-silk',dormant:true,hud:false,grade:'"+(gradeIdx==0?"obsidian":"paper")+"'}");
+        FrameLayout d=new FrameLayout(this); d.setBackgroundColor(0xD90A0101);
+        TextView clock=new TextView(this); clock.setTextColor(0xFFFFEFE8); hudLabel(clock,0.14f);
+        clock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,62); clock.setGravity(Gravity.CENTER);
+        d.addView(clock,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        TextView hint=tv("轻触唤醒 · VIZOR DORMANT",10,0x99FF8A78); hudLabel(hint,0.24f);
+        hint.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        hp.bottomMargin=dp(48); d.addView(hint,hp);
+        d.setOnClickListener(v->toggleDormant());
+        rootView.addView(d,new FrameLayout.LayoutParams(-1,-1));
+        dormantView=d; dormantClock=clock; dormantTick();
+    }
+    void dormantTick(){
+        if(dormantClock==null) return;
+        dormantClock.setText(new SimpleDateFormat("HH:mm",Locale.CHINA).format(new Date()));
+        h.postDelayed(this::dormantTick,1000);
+    }
     long lastCoreStateAt=0;
     void coreState(String st){ long nowMs=System.currentTimeMillis();
         if(st.equals(coreStateName)&&nowMs-lastCoreStateAt<300) return;
@@ -461,7 +490,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             boolean paper=gradeIdx==1;
             awaitingView.setTextColor("idle".equals(st)?(paper?0xFF2A0706:0xFFFFEFE8):(paper?0xFFA0101A:0xFFFF6A4D)); } }
     void menu(){ long nowMs=System.currentTimeMillis(); if(nowMs-lastMenuAt<700) return; lastMenuAt=nowMs;
-        String[] items={"功能卡片","智能体全控","地图导航","音乐","设置","使用指南","全息模式","生活管家","学习助手","娱乐","手机管家","智能增强","行程规划","生活推荐","选歌推荐","任务入口","生成文档","连续对话："+(continuous?"开":"关"),"唤醒词嘿景兆："+(wakeMode?"开":"关"),"主动关心："+(sp.getBoolean("proactive",true)?"开":"关"),"停止播报","核心色阶："+GRADE_NAMES[gradeIdx]};
+        String[] items={"功能卡片","智能体全控","地图导航","音乐","设置","使用指南","全息模式","生活管家","学习助手","娱乐","手机管家","智能增强","行程规划","生活推荐","选歌推荐","任务入口","生成文档","连续对话："+(continuous?"开":"关"),"唤醒词嘿景兆："+(wakeMode?"开":"关"),"主动关心："+(sp.getBoolean("proactive",true)?"开":"关"),"停止播报","核心色阶："+GRADE_NAMES[gradeIdx],"休眠时钟"};
         AlertDialog menuDlg=hudShow(hud("景兆").setAdapter(hudAdapter(items),(d,w)->{ switch(w){
             case 0: Cards.menu(this); break; case 1: Agent.menu(this); break; case 2: openNavTransition(()->Nav.menu(this),false); break; case 3: Music.menu(this); break;
             case 4: settings(); break; case 5: guide(); break; case 6: toggleHolo(); break;
@@ -474,7 +503,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             case 19: boolean pr=!sp.getBoolean("proactive",true); sp.edit().putBoolean("proactive",pr).apply();
                 append("景兆",pr?"主动关心已开，先生。我会适时找您，不会吵您。":"主动关心已关，先生。您喊我我再来。"); break;
             case 20: interruptAll(); break;
-            case 21: gradeIdx=(gradeIdx+1)%3; sp.edit().putInt("gradeIdx",gradeIdx).apply(); applyGrade(true); break; } })); staggerList(menuDlg); }
+            case 21: gradeIdx=(gradeIdx+1)%3; sp.edit().putInt("gradeIdx",gradeIdx).apply(); applyGrade(true); break;
+            case 22: toggleDormant(); break; } })); staggerList(menuDlg); }
     // 列表入场 stagger: 逐行淡入上移, 省电/减动效时直接呈现
     void staggerList(AlertDialog d){ if(reducedMotion()||d==null) return;
         try{ ListView lv=d.getListView(); if(lv==null) return;
@@ -495,10 +525,43 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     void playSfx(String name){ try{ android.content.res.AssetFileDescriptor fd=getAssets().openFd("sfx/"+name);
         android.media.MediaPlayer mp=new android.media.MediaPlayer(); mp.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());
         mp.setOnCompletionListener(m->m.release()); mp.prepare(); mp.start(); }catch(Exception ignored){} }
-    void bootAnim(){ playSfx("boot.wav");
-        core.evaluateJavascript("try{(function(){var cv=document.createElement('canvas');cv.style.cssText='position:fixed;inset:0;z-index:9999;pointer-events:none';cv.width=innerWidth;cv.height=innerHeight;document.body.appendChild(cv);var x=cv.getContext('2d');var P=[];for(var i=0;i<320;i++){var a=Math.random()*6.283,r=Math.max(innerWidth,innerHeight)*(0.5+Math.random()*0.6);P.push({x:innerWidth/2+Math.cos(a)*r,y:innerHeight/2+Math.sin(a)*r,tx:innerWidth/2+(Math.random()-0.5)*innerWidth*0.55,ty:innerHeight*0.38+(Math.random()-0.5)*innerHeight*0.3,s:Math.random()*2.4+0.6});}var t0=performance.now();(function fr(now){var t=Math.min(1,(now-t0)/1900);x.clearRect(0,0,cv.width,cv.height);x.fillStyle='rgba(13,2,2,'+(0.92*(1-t))+')';x.fillRect(0,0,cv.width,cv.height);for(var j=0;j<P.length;j++){var p=P[j],e=1-Math.pow(1-t,3);var px=p.x+(p.tx-p.x)*e,py=p.y+(p.ty-p.y)*e;x.fillStyle=j%3?'rgba(255,64,30,0.85)':'rgba(255,120,40,0.9)';x.beginPath();x.arc(px,py,p.s,0,6.283);x.fill();}if(t<1)requestAnimationFrame(fr);else cv.remove();})(t0);})();}catch(e){}",null); coreState("thinking"); corePost("{type:'vizor-silk',impulse:1}");
+    WebView bootView; long lastBootChargeAt=0;
+    /** 目标套件 1:1 开机战术简报（透明 WebView 叠在主核心上，不额外开 WebGL 上下文） */
+    void bootAnim(){
+        playSfx("boot.wav");
+        coreState("thinking"); corePost("{type:'vizor-silk',impulse:1,tokenRate:.6}");
+        if(reducedMotion()||rootView==null){ endBootAnim(); return; }
+        try{
+            bootView=new WebView(this); bootView.setBackgroundColor(0);
+            bootView.getSettings().setJavaScriptEnabled(true);
+            bootView.getSettings().setDomStorageEnabled(true);
+            bootView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            bootView.addJavascriptInterface(new Object(){
+                @android.webkit.JavascriptInterface public void finishBoot(){ h.post(()->endBootAnim()); }
+                @android.webkit.JavascriptInterface public void charge(){
+                    long t=System.currentTimeMillis(); if(t-lastBootChargeAt<900) return; lastBootChargeAt=t;
+                    corePost("{type:'vizor-silk',impulse:1,tokenRate:.65}");
+                }
+            },"VizorBoot");
+            bootView.setWebViewClient(new WebViewClient(){ public void onPageFinished(WebView v,String u){
+                v.loadUrl("javascript:window.VizorBootPage&&window.VizorBootPage.start()");
+            }});
+            rootView.addView(bootView,new FrameLayout.LayoutParams(-1,-1));
+            bootView.loadUrl("file:///android_asset/boot.html");
+        }catch(Exception e){ endBootAnim(); }
+        h.postDelayed(this::endBootAnim,5400); // 兜底，防止页面异常卡住
+    }
+    void endBootAnim(){
+        if(bootView==null) return;
+        final WebView bv=bootView; bootView=null;
+        coreState("idle"); corePost("{type:'vizor-silk',tokenRate:0}");
         bootBrief();
-        h.postDelayed(()->{ coreState("idle"); speak(greetText()); },1600); }
+        bv.animate().alpha(0f).setDuration(420).withEndAction(()->{
+            try{ bv.removeJavascriptInterface("VizorBoot"); bv.destroy(); }catch(Exception ignored){}
+            ViewGroup p=(ViewGroup)bv.getParent(); if(p!=null) p.removeView(bv);
+        }).start();
+        h.postDelayed(()->speak(greetText()),900);
+    }
     String greetText(){ int hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         return hour<6?"夜深了，先生。我在，您还没休息吗？":hour<11?"早上好，先生。景兆已上线，今天有什么安排，我来记下。":
             hour<14?"中午好，先生。景兆已上线。用过午饭了吗？":hour<18?"下午好，先生。景兆已上线，状态还好吗？":
@@ -547,8 +610,24 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             if(budget-c.length()<0&&!picked.isEmpty()) break; budget-=c.length();
             picked.add(0,new JSONObject().put("role",m.optString("role","user")).put("content",c)); }
         for(JSONObject m:picked) msgs.put(m); }
-    String hotfix(String t){ return t.replace("景召","景兆").replace("景照","景兆").replace("京兆","景兆")
-        .replace("海尔墨斯","Hermes").replace("维佐","VIZOR").replace("迷你麦克斯","MiniMax"); }
+    static java.util.LinkedHashMap<String,String> HOTWORDS=null;
+    /** 加载原作者 jingzhao-voice 的 exact 热词表（assets/hotwords.json），只对正确词做一次替换 */
+    void loadHotwords(){ if(HOTWORDS!=null) return;
+        HOTWORDS=new java.util.LinkedHashMap<>();
+        try{ JSONObject j=new JSONObject(new String(readAll(getAssets().open("hotwords.json")),"UTF-8"));
+            JSONObject exact=j.optJSONObject("exact");
+            if(exact!=null) for(Iterator<String> it=exact.keys();it.hasNext();){
+                String k=it.next(), v=exact.optString(k,"");
+                if(!k.isEmpty()&&!v.isEmpty()&&!k.equals(v)) HOTWORDS.put(k,v);
+            } }catch(Exception ignored){}
+        if(HOTWORDS.isEmpty()){
+            HOTWORDS.put("景召","景兆"); HOTWORDS.put("景照","景兆"); HOTWORDS.put("京兆","景兆");
+            HOTWORDS.put("海尔墨斯","Hermes"); HOTWORDS.put("维佐","VIZOR"); HOTWORDS.put("迷你麦克斯","MiniMax");
+        } }
+    String hotfix(String t){ if(t==null) return "";
+        loadHotwords();
+        for(java.util.Map.Entry<String,String> e:HOTWORDS.entrySet()) t=t.replace(e.getKey(),e.getValue());
+        return t; }
     void proactiveTick(){ h.postDelayed(this::proactiveTick,60000);
         if(!sp.getBoolean("proactive",true)||holo) return;
         long now=System.currentTimeMillis(); Calendar cal=Calendar.getInstance(); int hour=cal.get(Calendar.HOUR_OF_DAY);

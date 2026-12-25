@@ -59,6 +59,11 @@ android {
         buildConfig = true
     }
 
+    // 语音模型资产不二次压缩：减小 APK 体积并加快首次解压到内部存储
+    androidResources {
+        noCompress += listOf("onnx", "bbpe", "fst")
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

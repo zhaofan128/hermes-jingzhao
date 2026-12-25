@@ -11,6 +11,7 @@ import com.k2fsa.sherpa.onnx.OnlineRecognizer;
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig;
 import com.k2fsa.sherpa.onnx.OnlineStream;
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig;
+import com.k2fsa.sherpa.onnx.OnlineZipformer2CtcModelConfig;
 import java.io.File;
 
 /**
@@ -309,18 +310,25 @@ public class OfflineAsr {
         try {
             File dir = new File(a.getFilesDir(), "asr-zh");
             OfflineTts.extractAssetsPublic(a.getAssets(), "asr-zh", dir);
-            OnlineTransducerModelConfig transducer = new OnlineTransducerModelConfig(
-                new File(dir, "encoder.int8.onnx").getAbsolutePath(),
-                new File(dir, "decoder.int8.onnx").getAbsolutePath(),
-                new File(dir, "joiner.int8.onnx").getAbsolutePath());
+            File enc = new File(dir, "encoder.int8.onnx");
+            File ctc = new File(dir, "model.int8.onnx");
+            boolean isCtc = !enc.isFile() && ctc.isFile();
             OnlineModelConfig mc = new OnlineModelConfig();
-            mc.setTransducer(transducer);
+            if (isCtc) {
+                mc.setZipformer2Ctc(new OnlineZipformer2CtcModelConfig(ctc.getAbsolutePath()));
+                mc.setModelType("zipformer2_ctc");
+            } else {
+                mc.setTransducer(new OnlineTransducerModelConfig(
+                    enc.getAbsolutePath(),
+                    new File(dir, "decoder.int8.onnx").getAbsolutePath(),
+                    new File(dir, "joiner.int8.onnx").getAbsolutePath()));
+                mc.setModelType("zipformer");
+            }
             mc.setTokens(new File(dir, "tokens.txt").getAbsolutePath());
             // 省电/低内存机单线程解码：慢一点但少占一个核、少发热；普通机双线程保实时。
             mc.setNumThreads((powerSave(a) || lowRam(a)) ? 1 : 2);
             mc.setDebug(false);
             mc.setProvider("cpu");
-            mc.setModelType("zipformer");
             OnlineRecognizerConfig cfg = new OnlineRecognizerConfig();
             cfg.setFeatConfig(new FeatureConfig(16000, 80, 0f));
             cfg.setModelConfig(mc);
@@ -331,7 +339,8 @@ public class OfflineAsr {
             cfg.setEnableEndpoint(true);
             cfg.setDecodingMethod("greedy_search");
             recognizer = new OnlineRecognizer(null, cfg);
-            status = "已就绪（流式 Zipformer 中文，加载 " + (System.currentTimeMillis() - t0) + "ms）";
+            status = "已就绪（流式 Zipformer " + (isCtc ? "CTC" : "Transducer")
+                + " 中文，加载 " + (System.currentTimeMillis() - t0) + "ms）";
             return true;
         } catch (Throwable t) {
             status = "加载失败：" + t;

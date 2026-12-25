@@ -26,6 +26,8 @@ import java.util.ArrayDeque;
 public class OfflineTts {
     private static final String ASSET_DIR = "tts";
     private static final String MODEL = "vits-zh-hf-fanchen-C.onnx";
+    /** 随 APK 内置的轻量中文男声（Piper chaowen int8，18MB），无外部资产时直接可用 */
+    private static final String PIPER_MODEL = "zh_CN-chaowen-medium.onnx";
     private static final Object LOCK = new Object();
     private static final ArrayDeque<String> QUEUE = new ArrayDeque<>();
     private static com.k2fsa.sherpa.onnx.OfflineTts engine = null;
@@ -500,21 +502,28 @@ public class OfflineTts {
             File dir = new File(a.getFilesDir(), "tts-fanchen");
             // 已完整提取过（标记文件+模型大小对）就跳过逐文件 size 检查，
             // 冷启动少开 17 个 asset；首次/不完整才走全量复制并落标记。
-            File marker = new File(dir, ".extracted-v1");
+            File marker = new File(dir, ".extracted-v2");
             File modelFile = new File(dir, MODEL);
-            if (!marker.isFile() || !modelFile.isFile() || modelFile.length() < 10_000_000L) {
+            File piperFile = new File(dir, PIPER_MODEL);
+            if (!marker.isFile()
+                    || ((!modelFile.isFile() || modelFile.length() < 10_000_000L)
+                        && (!piperFile.isFile() || piperFile.length() < 10_000_000L))) {
                 extractAssets(a.getAssets(), ASSET_DIR, dir);
                 try { new FileOutputStream(marker).close(); } catch (Exception ignored) {}
             }
-            File model = new File(dir, MODEL);
+            // 本机放了 fanchen-C 高精度男声则优先；否则用 APK 内置的 Piper 中文男声
+            boolean piper = !(modelFile.isFile() && modelFile.length() >= 10_000_000L);
+            File model = piper ? piperFile : modelFile;
             if (!model.isFile() || model.length() < 10_000_000L)
                 throw new Exception("模型文件不完整：" + model.length() + " 字节");
             synchronized (LOCK) { status = "正在加载内置模型…"; }
             OfflineTtsVitsModelConfig vits = new OfflineTtsVitsModelConfig();
             vits.setModel(model.getAbsolutePath());
-            vits.setLexicon(new File(dir, "lexicon.txt").getAbsolutePath());
+            File lex = new File(dir, "lexicon.txt");
+            vits.setLexicon(lex.isFile() ? lex.getAbsolutePath() : "");
             vits.setTokens(new File(dir, "tokens.txt").getAbsolutePath());
-            vits.setDictDir(new File(dir, "dict").getAbsolutePath());
+            File dict = new File(dir, "dict");
+            vits.setDictDir(!piper && dict.isDirectory() ? dict.getAbsolutePath() : "");
             vits.setNoiseScale(0.667f);
             vits.setNoiseScaleW(0.8f);
             vits.setLengthScale(1.0f);
@@ -526,10 +535,12 @@ public class OfflineTts {
             mc.setProvider("cpu");
             OfflineTtsConfig cfg = new OfflineTtsConfig();
             cfg.setModel(mc);
-            cfg.setRuleFsts(new File(dir, "phone.fst").getAbsolutePath() + ","
-                + new File(dir, "date.fst").getAbsolutePath() + ","
-                + new File(dir, "number.fst").getAbsolutePath() + ","
-                + new File(dir, "new_heteronym.fst").getAbsolutePath());
+            StringBuilder fsts = new StringBuilder();
+            for (String name : new String[]{"phone.fst", "date.fst", "number.fst", "new_heteronym.fst"}) {
+                File f = new File(dir, name);
+                if (f.isFile()) { if (fsts.length() > 0) fsts.append(','); fsts.append(f.getAbsolutePath()); }
+            }
+            cfg.setRuleFsts(fsts.toString());
             cfg.setMaxNumSentences(1);
             com.k2fsa.sherpa.onnx.OfflineTts e =
                 new com.k2fsa.sherpa.onnx.OfflineTts(null, cfg);
