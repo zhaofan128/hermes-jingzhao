@@ -27,9 +27,17 @@ bash app/build.sh
 | 离线 TTS | `app/assets/tts/zh_CN-chaowen-medium.onnx` + 词表/正则（约 20 MB） | Piper 中文男声 int8，22.05 kHz，首块流式合成，默认发声 |
 | 离线 ASR | `app/assets/asr-zh/model.int8.onnx` + `tokens.txt` + `bbpe.model`（约 26 MB） | sherpa-onnx 流式 Zipformer2-CTC int8，16 kHz 实时出字 |
 | 热词纠错 | `app/assets/hotwords.json` | 原作者 `jingzhao-voice` 的 `exact` 词表（景兆 / Hermes / VIZOR / MiniMax 等） |
-| 云音色预设 | `speech-2.8-turbo` · `male-qn-jingying` · speed 1.12 · pitch 0 | 与原套件 `hermes-voice.example.yaml` 一致；设置里填 MiniMax key 即优先流式播放 |
+| 云音色 · Fish Audio（免费） | `s3-pro-free` · `https://api.fish.audio/v1/tts` · PCM 24 kHz | 免费模型（公平使用，免信用卡领 Key），自然度最高；设置里「一键填 Fish Audio（免费模型）」后填 Key |
+| 云音色 · MiniMax（原项目同声） | `speech-2.8-turbo` · `male-qn-jingying` · speed 1.12 · pitch 0 | 与原套件 `hermes-voice.example.yaml` 一致，按量付费；设置里「一键填 MiniMax 语音合成」 |
 
 本机若放入更高精度的 `vits-zh-hf-fanchen-C.onnx` 或 transducer 三件套（`encoder/decoder/joiner.int8.onnx`），代码自动优先使用，无需改配置。中文正文字体可放 `app/assets/fonts/NotoSansSC.ttf`。
+
+## Fish Audio 免费云音色（本轮）
+
+- 新增 Fish Audio 通道：`POST https://api.fish.audio` + `/v1/tts`，`Authorization: Bearer <key>`，`model: s3-pro-free`（官方免费档，$0/百万字节、公平使用，等同 S3 Pro 质量、免信用卡注册领 Key）。
+- 请求体 `{text, reference_id?, format: pcm|mp3, sample_rate: 24000, prosody:{speed}}`；PCM 16-bit 单声道 24 kHz 边下边播，失败自动退 mp3 整句；复用现有云流式队列/打断/兜底链（失败时切回离线并提示，不动云配置）。
+- 设置页 VOICE 卡片：「一键填 Fish Audio（免费模型）」写入 `https://api.fish.audio` 与 `s3-pro-free`；「云音色 voice_id」可留空用 Fish 默认声音，或填 fish.ai 声音库的声音 ID；旧配置残留的 `male-qn-jingying`/`onyx` 不会被误当成 Fish 声音 ID。
+- 诊断与错误：云通道显示 `Fish Audio`；HTTP 402 明确提示检查模型是否为 `s3-pro-free`；对话中失败会回报原因并回落本地语音。
 
 ## 1:1 还原与修复
 

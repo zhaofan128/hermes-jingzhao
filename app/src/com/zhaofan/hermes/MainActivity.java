@@ -1479,17 +1479,27 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     byte[] fetchTts(String text)throws Exception{ String base=sp.getString("ttsBase","").replaceAll("/+$","");
         String key=sp.getString("ttsKey",""), model=sp.getString("ttsModel","speech-2.8-turbo"), voice=sp.getString("ttsVoice","");
         boolean minimax=base.contains("minimax");
-        String url=minimax?(base.endsWith("/t2a_v2")?base:base+"/t2a_v2"):(base.endsWith("/audio/speech")?base:base+"/audio/speech");
+        boolean fish=base.contains("fish.audio")||base.contains("fish.ai");
+        String url=minimax?(base.endsWith("/t2a_v2")?base:base+"/t2a_v2")
+            :fish?(base.endsWith("/v1/tts")?base:base.endsWith("/v1")?base+"/tts":base+"/v1/tts")
+            :(base.endsWith("/audio/speech")?base:base+"/audio/speech");
         JSONObject body=new JSONObject();
-        if(minimax){ body.put("model",model); body.put("text",text); body.put("stream",false); body.put("output_format","hex");
+        String fishModel="s3-pro-free";
+        if(minimax){ String mmM=model.isEmpty()||model.equals("s3-pro-free")||model.equals("tts-1")?"speech-2.8-turbo":model;
+            body.put("model",mmM); body.put("text",text); body.put("stream",false); body.put("output_format","hex");
             JSONObject vs=new JSONObject(); vs.put("voice_id",voice.isEmpty()?"male-qn-jingying":voice);
             vs.put("speed",0.95); vs.put("vol",1); vs.put("pitch",-1); body.put("voice_setting",vs);
             body.put("audio_setting",new JSONObject().put("sample_rate",32000).put("format","mp3")); }
+        else if(fish){ fishModel=model.isEmpty()||model.startsWith("speech-")||model.equals("tts-1")?"s3-pro-free":model;
+            body.put("text",text);
+            if(!voice.isEmpty()&&!voice.equals("male-qn-jingying")&&!voice.equals("onyx")) body.put("reference_id",voice);
+            body.put("format","mp3"); }
         else{ body.put("model",model.isEmpty()?"tts-1":model); body.put("input",text);
             body.put("voice",voice.isEmpty()?"onyx":voice); body.put("response_format","mp3"); }
         HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
         c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(60000); c.setDoOutput(true);
         c.setRequestProperty("Content-Type","application/json"); c.setRequestProperty("Authorization","Bearer "+key);
+        if(fish) c.setRequestProperty("model",fishModel);
         c.getOutputStream().write(body.toString().getBytes("UTF-8"));
         InputStream in=c.getResponseCode()<400?c.getInputStream():c.getErrorStream();
         byte[] resp=readAll(in);
@@ -1748,10 +1758,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         // ---------- VOICE · 语音 ----------
         CheckBox offlineTts=new CheckBox(this); offlineTts.setChecked(sp.getBoolean("offlineTts",true));
         CheckBox freeTts=new CheckBox(this); freeTts.setChecked(sp.getBoolean("freeTts",true));
-        EditText ttsBase=new EditText(this); ttsBase.setHint("https://api.minimaxi.com/v1"); ttsBase.setText(sp.getString("ttsBase",""));
+        EditText ttsBase=new EditText(this); ttsBase.setHint("https://api.fish.audio（或 api.minimaxi.com/v1）"); ttsBase.setText(sp.getString("ttsBase",""));
         EditText ttsKey=new EditText(this); ttsKey.setHint("云语音 key（只存本机）"); ttsKey.setText(sp.getString("ttsKey",""));
-        EditText ttsModel=new EditText(this); ttsModel.setHint("speech-2.8-turbo"); ttsModel.setText(sp.getString("ttsModel","speech-2.8-turbo"));
-        EditText ttsVoice=new EditText(this); ttsVoice.setHint("male-qn-jingying"); ttsVoice.setText(sp.getString("ttsVoice",""));
+        EditText ttsModel=new EditText(this); ttsModel.setHint("s3-pro-free（Fish）/ speech-2.8-turbo（MiniMax）"); ttsModel.setText(sp.getString("ttsModel","s3-pro-free"));
+        EditText ttsVoice=new EditText(this); ttsVoice.setHint("Fish 声音 ID（可留空）/ male-qn-jingying"); ttsVoice.setText(sp.getString("ttsVoice",""));
         EditText asrBase=new EditText(this); asrBase.setHint("https://api.openai.com/v1（可选）"); asrBase.setText(sp.getString("asrBase",""));
         EditText asrKey=new EditText(this); asrKey.setHint("转写接口 key（只存本机）"); asrKey.setText(sp.getString("asrKey",""));
         EditText asrModel=new EditText(this); asrModel.setHint("whisper-1"); asrModel.setText(sp.getString("asrModel","whisper-1"));
@@ -1776,8 +1786,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 Toast.makeText(this,"先生，发音人切换失败",Toast.LENGTH_SHORT).show(); } });
         vizorSlider(voiceCard,"音调（默认 0.9）",pitch);
         vizorSlider(voiceCard,"语速（默认 0.95）",rate);
-        vizorSub(voiceCard,"云音色 · MiniMax 语音合成 TTS（只负责播报，不是对话模型）");
-        vizorActionRow(voiceCard,"一键填 MiniMax 语音合成（TTS）","speech-2.8-turbo · male-qn-jingying · 原作者同源播报音色",
+        vizorSub(voiceCard,"云音色 · Fish Audio 免费（自然度高）/ MiniMax（原项目同声，按量付费）");
+        vizorActionRow(voiceCard,"一键填 Fish Audio（免费模型）","api.fish.audio · s3-pro-free · 去 fish.ai/app 注册领免费 Key（免信用卡）",
+            v->{ ttsBase.setText("https://api.fish.audio"); ttsModel.setText("s3-pro-free"); });
+        vizorActionRow(voiceCard,"一键填 MiniMax 语音合成（原项目同声）","api.minimaxi.com/v1 · speech-2.8-turbo · male-qn-jingying",
             v->{ ttsBase.setText("https://api.minimaxi.com/v1"); ttsModel.setText("speech-2.8-turbo"); });
         vizorField(voiceCard,"云语音地址",ttsBase,false);
         vizorField(voiceCard,"云语音 Key",ttsKey,true);
@@ -1810,7 +1822,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         LinearLayout aboutCard=vizorCard("ABOUT","关于与用量");
         vizorTip(aboutCard,"用量统计：API 调用 "+sp.getLong("calls",0)+" 次，累计 "+sp.getLong("tokens",0)
             +" tokens（以接口返回 usage 为准，无返回记 0）");
-        vizorTip(aboutCard,"景兆 HERMES 2.8 · VIZOR Optical Core · 离线中文男声与流式识别模型随包内置");
+        vizorTip(aboutCard,"景兆 HERMES 2.8 · VIZOR Optical Core · 离线中文语音/流式识别随包内置 · 云音色支持 Fish Audio 免费模型");
         addVizorCard(lay,aboutCard);
 
         // ---------- FOOTER ----------

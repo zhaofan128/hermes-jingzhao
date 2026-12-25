@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit;
  *
  * 策略链（speak 返回 true = 已接管播报，false = 集成方走原路）：
  *   1. 用户配了云音色（sp ttsBase+ttsKey）→ 本类流式云 TTS 优先（2.6）：
- *      MiniMax t2a_v2 stream:true / OpenAI 兼容 /audio/speech，均以 PCM
+ *      Fish Audio /v1/tts（免费 s3-pro-free）/ MiniMax t2a_v2 / OpenAI 兼容 /audio/speech，均以 PCM
  *      边下边播，首音频目标 <1s；旧 a.cloudSpeak 是整句非流式（stream:false
  *      等整段 hex 回来才播）且会被离线模型抢先，真机首音频 12.1s 主因之一。
  *      原作者参数对齐（vizor-hermes-suite config 示例）：male-qn-jingying
@@ -516,7 +516,7 @@ public class Tts {
         sb.append("\n免费在线兜底：").append(freeEnabled(a) ? "开" : "关（sp freeTts）");
         sb.append("\n云音色：").append(cloudConfigured(a)
                 ? "已配置（" + cloudKind(a) + " 流式优先，模型 "
-                  + a.sp.getString("ttsModel", "speech-2.8-turbo") + "，音色 "
+                  + cloudModel(a) + "，音色 "
                   + cloudVoice(a) + "，speed " + cloudSpeed(a) + "，pitch " + cloudPitch(a) + "）"
                 : "未配置（设置里填 MiniMax/OpenAI 兼容地址+key 后流式优先）");
         sb.append("\n").append(latDiag());
@@ -929,18 +929,37 @@ public class Tts {
     private static boolean isMiniMax(MainActivity a) {
         return a.sp.getString("ttsBase", "").contains("minimax");
     }
+    /** Fish Audio 云语音（/v1/tts，免费模型 s3-pro-free，自然度高）。 */
+    private static boolean isFish(MainActivity a) {
+        String b = a.sp.getString("ttsBase", "");
+        return b.contains("fish.audio") || b.contains("fish.ai");
+    }
     private static String cloudKind(MainActivity a) {
-        return isMiniMax(a) ? "MiniMax" : "OpenAI兼容";
+        return isFish(a) ? "Fish Audio" : isMiniMax(a) ? "MiniMax" : "OpenAI兼容";
     }
     private static int cloudSampleRate(MainActivity a) {
-        return isMiniMax(a) ? 32000 : 24000; // OpenAI pcm 固定 24kHz
+        return isMiniMax(a) ? 32000 : 24000; // OpenAI pcm 固定 24kHz；Fish 请求固定 24kHz
     }
     private static String cloudVoice(MainActivity a) {
         String v = a.sp.getString("ttsVoice", "").trim();
         if (!v.isEmpty()) return v;
+        // Fish：留空 = 用 Fish 默认声音（不传 reference_id）
+        if (isFish(a)) return "";
         // 沉稳男声默认（系统音色，非克隆）：MiniMax 精英青年 / OpenAI onyx（深沉男声）
         // male-qn-jingying 即原作者仓库 DEFAULT_MINIMAX_VOICE（精英青年·景兆）。
         return isMiniMax(a) ? "male-qn-jingying" : "onyx";
+    }
+    /** 当前云通道实际使用的模型名（兼容旧配置残留的其它引擎模型名）。 */
+    static String cloudModel(MainActivity a) {
+        String m = a.sp.getString("ttsModel", "").trim();
+        if (isFish(a)) {
+            if (m.isEmpty() || m.startsWith("speech-") || m.equals("tts-1")) return "s3-pro-free";
+            return m;
+        }
+        if (isMiniMax(a))
+            return (m.isEmpty() || m.equals("s3-pro-free") || m.equals("tts-1")) ? "speech-2.8-turbo" : m;
+        if (m.isEmpty() || m.startsWith("speech-") || m.equals("s3-pro-free")) return "tts-1";
+        return m;
     }
 
     /**
@@ -1250,12 +1269,16 @@ public class Tts {
         String key = a.sp.getString("ttsKey", "");
         String model = a.sp.getString("ttsModel", "speech-2.8-turbo");
         boolean mm = isMiniMax(a);
+        boolean fish = isFish(a);
         boolean pcm = !cloudPcmBroken;
-        String url = mm ? (base.endsWith("/t2a_v2") ? base : base + "/t2a_v2")
-                        : (base.endsWith("/audio/speech") ? base : base + "/audio/speech");
+        String url;
+        if (mm) url = base.endsWith("/t2a_v2") ? base : base + "/t2a_v2";
+        else if (fish) url = base.endsWith("/v1/tts") ? base
+                : base.endsWith("/v1") ? base + "/tts" : base + "/v1/tts";
+        else url = base.endsWith("/audio/speech") ? base : base + "/audio/speech";
         JSONObject body = new JSONObject();
         if (mm) {
-            body.put("model", model.isEmpty() ? "speech-2.8-turbo" : model);
+            body.put("model", cloudModel(a));
             body.put("text", part);
             body.put("stream", pcm); // mp3 兜底走非流式 hex 整句
             body.put("output_format", "hex");
@@ -1270,6 +1293,17 @@ public class Tts {
                     .put("format", pcm ? "pcm" : "mp3")
                     .put("channel", 1));
             body.put("language_boost", "Chinese");
+        } else if (fish) {
+            // Fish Audio 免费模型：POST /v1/tts，model 走 header；免费层 s3-pro-free。
+            body.put("text", part);
+            String fv = cloudVoice(a);
+            // 留空用 Fish 默认声音；旧配置残留的 MiniMax/OpenAI 音色名不能当 Fish reference_id
+            if (!fv.isEmpty() && !fv.equals("male-qn-jingying") && !fv.equals("onyx"))
+                body.put("reference_id", fv);
+            body.put("format", pcm ? "pcm" : "mp3");
+            if (pcm) body.put("sample_rate", cloudSampleRate(a));
+            body.put("prosody", new JSONObject().put("speed", (double) cloudSpeed(a)));
+            body.put("latency", "balanced");
         } else {
             body.put("model", model.isEmpty() || model.startsWith("speech-") ? "tts-1" : model);
             body.put("input", part);
@@ -1288,6 +1322,7 @@ public class Tts {
             c.setRequestProperty("Content-Type", "application/json");
             c.setRequestProperty("Authorization", "Bearer " + key);
             c.setRequestProperty("Accept", mm ? "text/event-stream" : "audio/*");
+            if (fish) c.setRequestProperty("model", cloudModel(a));
             c.getOutputStream().write(body.toString().getBytes("UTF-8"));
             int code = c.getResponseCode();
             if (code >= 400) {
@@ -1398,6 +1433,7 @@ public class Tts {
         if (e instanceof HttpStatusException) {
             int code = ((HttpStatusException) e).code;
             if (code == 401 || code == 403) return "云语音 key 被拒（HTTP " + code + "，查设置里的 key）";
+            if (code == 402) return "云语音需要付费/余额不足（HTTP 402，Fish 请确认模型为 s3-pro-free）";
             if (code == 429) return "云语音限流/额度不足（HTTP 429）";
             return "云语音返回 HTTP " + code + "（查地址/模型/音色）";
         }
