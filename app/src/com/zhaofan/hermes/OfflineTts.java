@@ -267,10 +267,15 @@ public class OfflineTts {
      * pause+flush 让阻塞的 write 返回，回调查世代后返回 0 停合成。
      */
     private static int streamPlay(MainActivity a, String part, float speed, int myGen) {
-        int sr = 22050;
-        try { int s = engine.sampleRate(); if (s > 0) sr = s; } catch (Throwable ignored) {}
-        AudioTrack t = newTrack(a, sr);
-        if (t == null) { synchronized (LOCK) { lastError = "音频通道初始化失败"; } return 1; }
+        int modelSr = 22050;
+        try { int s = engine.sampleRate(); if (s > 0) modelSr = s; } catch (Throwable ignored) {}
+        final int outSr = outRateFor(modelSr);
+        final double step = ((double) modelSr / outSr) * deepOf(a); // 重采样时同步降调（speedOf 已补偿语速）
+        AudioTrack t = newTrack(a, outSr);
+        if (t == null) {
+            synchronized (LOCK) { if (!lastError.startsWith("音频通道初始化失败")) lastError = "音频通道初始化失败"; }
+            return 1;
+        }
         synchronized (LOCK) {
             if (myGen != gen) { t.release(); return 0; }
             track = t;
@@ -286,25 +291,17 @@ public class OfflineTts {
                     new kotlin.jvm.functions.Function1<float[], Integer>() {
                         public Integer invoke(float[] samples) {
                             synchronized (LOCK) { if (myGen != gen) return 0; }
-                            if (samples == null || samples.length == 0) return 1;
+                            if (samples == null || samples.length < 2) return 1;
                             if (!gotAny[0]) {
                                 gotAny[0] = true;
                                 markFirstAudio(a, "离线首块合成", genT0);
                                 a.h.post(() -> a.coreState("speaking"));
                             }
-                            short[] buf = new short[samples.length];
-                            for (int j = 0; j < samples.length; j++) {
-                                float v = Math.max(-1f, Math.min(1f, samples[j]));
-                                buf[j] = (short) (v * 32767f);
-                            }
-                            int off = 0;
-                            while (off < buf.length) {
-                                int w = t.write(buf, off, buf.length - off);
-                                if (w <= 0) {
-                                    synchronized (LOCK) { if (myGen == gen) writeErr[0] = true; }
-                                    return 0;
-                                }
-                                off += w;
+                            /* 模型 22.05k → 44.1/48k 重采样播放：AudioTrack 在小采样率单声道上易初始化失败 */
+                            boolean ok = resampleWrite(t, samples, step, outSr, myGen, writeErr);
+                            if (!ok) {
+                                synchronized (LOCK) { if (myGen == gen) writeErr[0] = true; }
+                                return 0;
                             }
                             return 1;
                         }
@@ -315,18 +312,18 @@ public class OfflineTts {
             if (!gotAny[0]) {
                 // 回调没给块（个别模型/版本行为差异）：退回整句音频播，绝不吞句。
                 if (audio == null || audio.getSamples() == null
-                        || audio.getSamples().length == 0) return 2;
+                        || audio.getSamples().length < 2) return 2;
                 markFirstAudio(a, "离线整句合成(回调无块)", genT0);
-                return playSamples(a, t, audio.getSamples(), sr, myGen) ? 0 : 1;
+                return playSamples(a, t, audio.getSamples(), outSr, myGen, step) ? 0 : 1;
             }
-            // 等尾音播完：播放头停滞 350ms 视为播完，上限兜底防卡死。
+            // 等尾音播完：播放头停滞 180ms 视为播完，上限兜底防卡死。
             long deadline = System.currentTimeMillis() + 3000;
             int lastHead = -1; long lastMove = System.currentTimeMillis();
             while (System.currentTimeMillis() < deadline) {
                 synchronized (LOCK) { if (myGen != gen) break; }
                 int head = t.getPlaybackHeadPosition();
                 if (head != lastHead) { lastHead = head; lastMove = System.currentTimeMillis(); }
-                else if (System.currentTimeMillis() - lastMove > 180) break; // 播完了（句间停顿别拖）
+                else if (System.currentTimeMillis() - lastMove > 180) break;
                 Thread.sleep(30);
             }
             return 0;
@@ -353,112 +350,84 @@ public class OfflineTts {
         Tts.lat(a, stage + " 本句首块", now - genT0);
     }
 
+    /** 模型采样率 → 播放采样率：44.1k/48k 在 Android 设备上必定被 AudioTrack 支持 */
+    private static int outRateFor(int modelSr) {
+        if (modelSr <= 0) return 48000;
+        if (modelSr <= 32000) return 48000;
+        return modelSr;
+    }
+
+    /** 把 float 单声道片段按 step 线性重采样成 16bit PCM 写入 AudioTrack（返回 false=被打断或写入失败） */
+    private static boolean resampleWrite(AudioTrack t, float[] samples, double step, int outSr,
+                                         int myGen, boolean[] writeErr) {
+        int inN = samples.length;
+        int outN = (int) Math.ceil(inN / step) + 1;
+        if (outN < 1) return true;
+        short[] out = new short[outN];
+        int n = 0;
+        for (int k = 1; k < outN; k++) {
+            double src = k * step;
+            int i0 = (int) src;
+            if (i0 >= inN - 1) break;
+            float frac = (float) (src - i0);
+            float v = samples[i0] * (1f - frac) + samples[i0 + 1] * frac;
+            v = Math.max(-1f, Math.min(1f, v));
+            out[n++] = (short) (v * 32767f);
+        }
+        int off = 0;
+        while (off < n) {
+            synchronized (LOCK) { if (myGen != gen) return false; }
+            int w = t.write(out, off, n - off);
+            if (w <= 0) { if (writeErr != null) writeErr[0] = true; return false; }
+            off += w;
+        }
+        return true;
+    }
+
+    /** 建 AudioTrack：44.1/48k 优先；多级缓冲 + Builder / 旧构造回退，失败原因写 lastError 供诊断 */
     private static AudioTrack newTrack(MainActivity a, int sr) {
-        try {
-            int minBuf = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO,
-                AudioFormat.ENCODING_PCM_16BIT);
-            AudioTrack t = new AudioTrack.Builder()
-                .setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                .setAudioFormat(new AudioFormat.Builder()
-                    .setSampleRate(sr)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                // 小缓冲保首音频低延迟（约 0.25s），背压靠 write 阻塞。
-                .setBufferSizeInBytes(Math.max(minBuf, sr / 2))
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build();
-            if (t.getState() != AudioTrack.STATE_INITIALIZED) { t.release(); return null; }
-            // 降调：以 sr*deep 播放，音高降低、时长拉长（speedOf 已补偿语速）。
-            try { t.setPlaybackRate(Math.round(sr * deepOf(a))); } catch (Exception ignored) {}
-            return t;
-        } catch (Exception e) { return null; }
+        int minBuf = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        if (minBuf <= 0) minBuf = sr * 2; // 1 秒 PCM16 单声道字节数
+        int[] caps = { Math.max(minBuf * 2, sr), Math.max(minBuf, sr / 2), Math.max(minBuf * 4, sr * 2) };
+        String err = "unknown";
+        for (int cap : caps) {
+            try {
+                AudioTrack t = new AudioTrack.Builder()
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    .setAudioFormat(new AudioFormat.Builder()
+                        .setSampleRate(sr)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setBufferSizeInBytes(cap)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build();
+                if (t != null && t.getState() == AudioTrack.STATE_INITIALIZED) return t;
+                err = "builder state=" + (t == null ? "null" : t.getState());
+                if (t != null) try { t.release(); } catch (Throwable ignored) {}
+            } catch (Throwable th) { err = "builder " + th; }
+            try {
+                AudioTrack t = new AudioTrack(android.media.AudioManager.STREAM_MUSIC, sr,
+                    AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT, cap, AudioTrack.MODE_STREAM);
+                if (t != null && t.getState() == AudioTrack.STATE_INITIALIZED) return t;
+                err = "legacy state=" + (t == null ? "null" : t.getState());
+                if (t != null) try { t.release(); } catch (Throwable ignored) {}
+            } catch (Throwable th) { err = "legacy " + th; }
+        }
+        synchronized (LOCK) { lastError = "音频通道初始化失败（sr=" + sr + "，" + err + "）"; }
+        return null;
     }
 
     private static boolean playSamples(MainActivity a, AudioTrack t, float[] samples,
-                                       int sr, int myGen) {
+                                       int outSr, int myGen, double step) {
         try {
-            short[] buf = new short[4096];
-            int i = 0;
-            while (i < samples.length) {
-                synchronized (LOCK) { if (myGen != gen) return true; }
-                int n = Math.min(buf.length, samples.length - i);
-                for (int j = 0; j < n; j++) {
-                    float v = Math.max(-1f, Math.min(1f, samples[i + j]));
-                    buf[j] = (short) (v * 32767f);
-                }
-                int w = t.write(buf, 0, n);
-                if (w <= 0) { synchronized (LOCK) { return myGen != gen; } }
-                i += w;
-            }
-            Thread.sleep(Math.min(3000L, samples.length * 1000L / sr / 4 + 300));
+            boolean ok = resampleWrite(t, samples, step, outSr, myGen, null);
+            if (!ok) { synchronized (LOCK) { return myGen != gen; } }
+            long waitMs = Math.min(9000L, (long) (samples.length * step * 1000L / outSr) + 350);
+            Thread.sleep(waitMs);
             return true;
         } catch (Exception e) { return false; }
-    }
-
-    /** true=播完或被正常打断；false=音频通道故障，调用方应把这句交回旧链。 */
-    private static boolean play(MainActivity a, GeneratedAudio audio, int myGen) {
-        float[] samples = audio.getSamples();
-        int sr = audio.getSampleRate() > 0 ? audio.getSampleRate() : 22050;
-        int minBuf = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT);
-        AudioTrack t = new AudioTrack.Builder()
-            .setAudioAttributes(new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            .setAudioFormat(new AudioFormat.Builder()
-                .setSampleRate(sr)
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setBufferSizeInBytes(Math.max(minBuf, sr))
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build();
-        synchronized (LOCK) {
-            if (myGen != gen) { t.release(); return true; }
-            track = t;
-        }
-        a.lastTtsMs = Math.max(0, System.currentTimeMillis() - a.speakStart);
-        a.h.post(() -> a.coreState("speaking"));
-        try {
-            if (t.getState() != AudioTrack.STATE_INITIALIZED)
-                throw new Exception("音频通道初始化失败");
-            t.play();
-            short[] buf = new short[4096];
-            int i = 0;
-            while (i < samples.length) {
-                synchronized (LOCK) { if (myGen != gen) break; }
-                int n = Math.min(buf.length, samples.length - i);
-                for (int j = 0; j < n; j++) {
-                    float v = Math.max(-1f, Math.min(1f, samples[i + j]));
-                    buf[j] = (short) (v * 32767f);
-                }
-                int w = t.write(buf, 0, n);
-                if (w <= 0) { // 写入错误且不是被打断：报故障交回旧链，别假装播完
-                    synchronized (LOCK) { if (myGen == gen) return false; }
-                    break;
-                }
-                i += w; // write 可能只写进一部分，按实际写入推进，免得丢音节
-            }
-            // 等播完（或被打断）
-            if (i >= samples.length) {
-                long waitMs = (long) (samples.length * 1000L / sr) + 300;
-                long end = System.currentTimeMillis() + waitMs;
-                while (System.currentTimeMillis() < end) {
-                    synchronized (LOCK) { if (myGen != gen) break; }
-                    if (t.getPlaybackHeadPosition() >= samples.length) break;
-                    Thread.sleep(120); // 播完检测降频，少唤醒CPU（已有+300ms余量）
-                }
-            }
-            return true;
-        } catch (Exception e) {
-            synchronized (LOCK) { lastError = "播放失败：" + e; }
-            return false;
-        } finally {
-            synchronized (LOCK) { if (track == t) track = null; }
-            try { t.stop(); } catch (Exception ignored) {}
-            t.release();
-        }
     }
 
     private static void stopTrackLocked() {

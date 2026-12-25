@@ -35,7 +35,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     static final String[] GRADE_NAMES={"OBSIDIAN","PAPER","DIM"};
     int gradeIdx=0; View hudLine;
     FrameLayout dormantView; TextView dormantClock;
-    TelemetryDeck telemetryDeck; boolean deckOn=true; float lastSpeechLevel=0;
+    TelemetryDeck telemetryDeck; boolean deckOn=false; float lastSpeechLevel=0;
     TextView islandView; ArrayList<String> islandEvents=new ArrayList<>(); long taskStartAt=0;
     VizorTetherView tetherView; RadialWheelView radialView;
     android.hardware.SensorManager sensorMgr; android.hardware.Sensor lightSensor; long lastLuxAt=0; float luxSmooth=-1;
@@ -188,6 +188,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     cv.drawLine(x+dp(6),py,x+w-dp(6),py,p); }
             }
         }
+        void fitDraw(Canvas cv,String s,float x,float y,float w,Paint p){
+            if(s==null||s.isEmpty()) return;
+            float[] m=new float[1];
+            int cut=p.breakText(s,true,w,m);
+            cv.drawText(cut>=s.length()?s:s.substring(0,Math.max(1,cut-1)),x,y,p);
+        }
         void drawPanel(Canvas cv,int idx,float x,float y,float w,float h,int a,long t){
             p.setTextSize(dp(7f)); p.setColor(Color.argb((int)(a*0.86f),255,179,166));
             if(idx==1){ /* 01 CORE MATRIX */
@@ -219,7 +225,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 String[] row={"CPU "+Runtime.getRuntime().availableProcessors()+"C",
                     "MEM "+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576+"M",
                     pct>=0?"BATT "+pct+"%":"BATT --", cityEn()};
-                for(int r=0;r<row.length;r++) cv.drawText(row[r],x,y+dp(9)+r*dp(11),p);
+                for(int r=0;r<row.length;r++) fitDraw(cv,row[r],x,y+dp(9)+r*dp(11),w,p);
             }else if(idx==5){ /* 05 ATTITUDE */
                 float cx=x+w/2,cy=y+h/2,r=Math.min(w,h)*0.36f;
                 p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(1,dp(1.2f)));
@@ -242,8 +248,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }else if(idx==7){ /* 07 UPLINK NODE */
                 String[] row={"NODE "+(sp.getString("base","").contains("amd")?"AMD":"LINK"),
                     "RTT "+(lastApiMs>=0?lastApiMs+"ms":"--"),
-                    "TOK "+sp.getLong("tokens",0), "SSE "+(sp.getBoolean("localMode",false)?"LOCAL":"ON")};
-                for(int r=0;r<row.length;r++) cv.drawText(row[r],x,y+dp(9)+r*dp(11),p);
+                    "TOK "+sp.getLong("tokens",0), (sp.getBoolean("localMode",false)?"LOCAL":"ON")};
+                for(int r=0;r<row.length;r++) fitDraw(cv,row[r],x,y+dp(9)+r*dp(11),w,p);
             }else{ /* 08 KERNEL LOG */
                 for(int r=0;r<Math.min(6,logs.size());r++){
                     String s=logs.get(r);
@@ -673,6 +679,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         core.getSettings().setSupportZoom(false); core.getSettings().setTextZoom(100);
         core.setWebViewClient(new WebViewClient(){ public void onPageFinished(WebView v,String u){
             coreReady=true; core.animate().alpha(1f).setDuration(reducedMotion()?0:600).start();
+            corePost("{type:'vizor-silk',hud:false,micro:false}"); // 原生 HUD 接管：隐藏核心内微排印与悬停 HUD，避免文字重叠
             applyGrade(false); applyLayout(); applyLightMode(lightMode);
             if(appPowerSave()){ core.evaluateJavascript("setPaused(true)",null); // 省电: 启动即暂停核心动画,不跑700粒子开机动画
                 h.postDelayed(()->speak(greetText()),600); } else bootAnim();
@@ -733,12 +740,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         FrameLayout.LayoutParams ep=new FrameLayout.LayoutParams(-2,dp(52),Gravity.BOTTOM|Gravity.RIGHT);
         ep.bottomMargin=dp(14); ep.rightMargin=dp(14); root.addView(holoExit,ep); // 右下拇指区,单手可退
         LinearLayout bottom=new LinearLayout(this); bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.setPadding(dp(16),dp(10),dp(16),dp(12)); bottom.setElevation(dp(10));
+        bottom.setPadding(dp(16),dp(5),dp(16),dp(8)); bottom.setElevation(dp(10));
         bottom.setBackground(bottomBg(false));
         status=tv("",11,HUD_DIM); status.setTextSize(10f); status.setGravity(Gravity.CENTER);
-        status.setLines(2); status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        status.setLines(1); status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setLineSpacing(dp(2),1.35f); hudLabel(status,0.14f);
-        status.setPadding(0,0,0,dp(6)); status.setMinHeight(dp(38)); // 固定两行高, tick/字号切换不顶动输出框
+        status.setPadding(0,0,0,dp(2)); status.setMinHeight(dp(22)); // 单行高, 不再挤压核心
         bottom.addView(status);
         // 底部字幕式回复(博主同款红色字幕「景兆：…」): 只呈现最新一句, 全文在下方记录里
         subtitleView=tv("",16,0xFFFF4A2A); notoText(subtitleView,true,0.03f);
@@ -746,7 +753,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         subtitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         subtitleView.setLineSpacing(dp(2),1.3f);
         subtitleView.setShadowLayer(dp(6),0,0,0xAAFF3B2A);
-        subtitleView.setPadding(dp(6),dp(2),dp(6),dp(6)); subtitleView.setMinHeight(dp(54));
+        subtitleView.setPadding(dp(6),dp(1),dp(6),dp(3)); subtitleView.setMinHeight(dp(44));
         passThrough(subtitleView);
         bottom.addView(subtitleView);
         scroll=new ScrollView(this); chat=tv("",15,HUD_SUB); chat.setLineSpacing(dp(3),1.32f);
@@ -771,11 +778,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         chat.setText("",TextView.BufferType.EDITABLE); chat.setGravity(Gravity.TOP);
         scroll.setFillViewport(true); // 输出框固定高(dp66/横屏dp46)内部滚动, 内容增减不改变框高
         scroll.setVerticalFadingEdgeEnabled(true); scroll.setOverScrollMode(View.OVER_SCROLL_NEVER); scroll.setVerticalScrollBarEnabled(false); scroll.setHorizontalScrollBarEnabled(false);
-        notoText(chat,false,0.02f); scroll.addView(chat); bottom.addView(scroll,new LinearLayout.LayoutParams(-1,dp(66)));
-        wave=new WaveView(this); wave.setVisibility(View.INVISIBLE); bottom.addView(wave,new LinearLayout.LayoutParams(-1,dp(34)));
+        notoText(chat,false,0.02f); scroll.addView(chat); bottom.addView(scroll,new LinearLayout.LayoutParams(-1,dp(54)));
+        wave=new WaveView(this); wave.setVisibility(View.INVISIBLE); bottom.addView(wave,new LinearLayout.LayoutParams(-1,dp(22)));
         View divider=new View(this); divider.setBackgroundColor(0x33FF3B2A);
         LinearLayout.LayoutParams dvp=new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)));
-        dvp.topMargin=dp(8); dvp.bottomMargin=dp(10); bottom.addView(divider,dvp);
+        dvp.topMargin=dp(4); dvp.bottomMargin=dp(6); bottom.addView(divider,dvp);
         LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
         micBtn=btn("\uD83C\uDFA4 语音"); micBtn.setContentDescription("语音");
         micBtn.setOnClickListener(v->{ long nowMs=System.currentTimeMillis();
@@ -821,8 +828,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         ib.setStroke(Math.max(1,dp(1)),0x77FF3B2A); islandView.setBackground(ib);
         islandView.setPadding(dp(14),dp(7),dp(14),dp(7));
         islandView.setOnClickListener(v->showIslandTimeline());
-        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
-        ip.topMargin=dp(62); root.addView(islandView,ip);
+        islandView.setVisibility(View.GONE);
+        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.RIGHT);
+        ip.topMargin=dp(64); ip.rightMargin=dp(18); root.addView(islandView,ip);
         // 暗光压暗层: 不拦截触摸, 只把整屏光感压下来(夜间不刺眼); 强光时 alpha=0
         dimOverlay=new View(this); dimOverlay.setBackgroundColor(0xFF000000); dimOverlay.setAlpha(0f);
         passThrough(dimOverlay); dimOverlay.setElevation(dp(20)); // 只压暗视觉, 触摸穿透到核心/底栏
@@ -839,7 +847,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             if(land){ bp.width=(int)(getResources().getDisplayMetrics().widthPixels*0.54f); bp.gravity=Gravity.BOTTOM|Gravity.RIGHT; }
             else{ bp.width=-1; bp.gravity=Gravity.BOTTOM; }
             bottomPanel.setLayoutParams(bp);
-            if(scroll!=null) scroll.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(land?46:66))); }
+            if(scroll!=null) scroll.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(land?38:54))); }
         if(menuBtn!=null){ FrameLayout.LayoutParams mp=(FrameLayout.LayoutParams)menuBtn.getLayoutParams();
             if(land){ mp.gravity=Gravity.BOTTOM|Gravity.LEFT; mp.leftMargin=dp(14); mp.rightMargin=0; mp.bottomMargin=dp(14); }
             else{ mp.gravity=Gravity.BOTTOM|Gravity.RIGHT; mp.rightMargin=dp(14); mp.leftMargin=0; mp.bottomMargin=dp(264); }
@@ -904,7 +912,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     /** 任务灵动岛：双环扫描语义 + 10 秒琥珀超时预警 + 点击展开时间轴 */
     void updateIsland(String st){
         if(islandView==null) return;
-        String label="idle".equals(st)?"IDLE":"thinking".equals(st)?"THINKING":"speaking".equals(st)?"SPEAKING":"LISTENING";
+        boolean idle="idle".equals(st);
+        islandView.setVisibility(idle?View.GONE:View.VISIBLE);
+        String label=idle?"IDLE":"thinking".equals(st)?"THINKING":"speaking".equals(st)?"SPEAKING":"LISTENING";
         long now=System.currentTimeMillis();
         if("idle".equals(st)) taskStartAt=0;
         else if(taskStartAt==0) taskStartAt=now;

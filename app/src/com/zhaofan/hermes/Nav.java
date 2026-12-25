@@ -667,13 +667,7 @@ public class Nav {
             // 省流量兜底: 驾车导航中只拉道路; 计费网络(移动数据)大区域也只拉道路
             boolean buildings = buildingsIn;
             if (buildings && navNavigating && "car".equals(navMode)) buildings = false;
-            if (buildings && n - s > 0.03) {
-                try {
-                    ConnectivityManager cm = (ConnectivityManager)
-                            a.getSystemService(Context.CONNECTIVITY_SERVICE);
-                    if (cm != null && cm.isActiveNetworkMetered()) buildings = false;
-                } catch (Exception ignored) {}
-            }
+            // 移动网络不再禁用建筑：bbox 已限制在 ~1.5km，流量可控；只有驾车导航中退回仅道路
             final GridBox box = new GridBox(s, w, n, e, buildings);
             String hit = memGet(box.key);
             if (hit == null && !buildings) hit = memGet(box.supersetKey());
@@ -777,7 +771,7 @@ public class Nav {
     static final int GRID_PER_DEG = 200;                    // 0.005°
     static final long CACHE_TTL_MS = 7L * 24 * 3600 * 1000;
     static final long CACHE_MAX_BYTES = 64L * 1024 * 1024;
-    static final long CACHE_ENTRY_MAX_BYTES = 16L * 1024 * 1024;
+    static final long CACHE_ENTRY_MAX_BYTES = 24L * 1024 * 1024;
     static final int MEM_CACHE_MAX_CHARS = 24 * 1024 * 1024;
     static final int MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
@@ -793,9 +787,9 @@ public class Nav {
             this.sI = sI; this.wI = wI; this.nI = nI; this.eI = eI; this.buildings = buildings;
             this.s = sI / (double) GRID_PER_DEG; this.w = wI / (double) GRID_PER_DEG;
             this.n = nI / (double) GRID_PER_DEG; this.e = eI / (double) GRID_PER_DEG;
-            this.key = "ovp_" + sI + "_" + wI + "_" + nI + "_" + eI + "_" + (buildings ? 1 : 0);
+            this.key = "ovq_" + sI + "_" + wI + "_" + nI + "_" + eI + "_" + (buildings ? 1 : 0);
         }
-        String supersetKey() { return "ovp_" + sI + "_" + wI + "_" + nI + "_" + eI + "_1"; }
+        String supersetKey() { return "ovq_" + sI + "_" + wI + "_" + nI + "_" + eI + "_1"; }
         GridBox superset() { return new GridBox(sI, wI, nI, eI, true); }
     }
 
@@ -962,6 +956,8 @@ public class Nav {
             new Mirror("https://overpass-api.de/api/interpreter"),
             new Mirror("https://overpass.kumi.systems/api/interpreter"),
             new Mirror("https://overpass.private.coffee/api/interpreter"),
+            new Mirror("https://overpass.osm.ch/api/interpreter"),
+            new Mirror("https://maps.mail.ru/osm/tools/overpass/api/interpreter"),
             new Mirror("https://overpass.nchc.org.tw/api/interpreter")};
     static final AtomicInteger mirrorCursor = new AtomicInteger();
     static final Object MIRROR_LOCK = new Object();
@@ -1042,12 +1038,20 @@ public class Nav {
         if (!box.buildings && latSpan <= 0.025)      { qlTimeout = 12; connectMs = 6000;  readMs = 15000; }
         else if (latSpan <= 0.045)                   { qlTimeout = 20; connectMs = 8000;  readMs = 25000; }
         else                                         { qlTimeout = 30; connectMs = 10000; readMs = 40000; }
-        if (box.buildings) readMs += 10000;
+        if (box.buildings) readMs += 14000;
         long deadline = System.currentTimeMillis() + Math.min(75000L, readMs * 2L + 20000L);
         String bb = String.format(Locale.US, "(%.6f,%.6f,%.6f,%.6f)", box.s, box.w, box.n, box.e);
-        String ql = "[out:json][timeout:" + qlTimeout + "];(way[\"highway\"]" + bb
-                + ";way[\"railway\"=\"rail\"]" + bb + ";"
-                + (box.buildings ? "way[\"building\"]" + bb + ";" : "")
+        String ql = "[out:json][timeout:" + qlTimeout + "];("
+                + "way[\"highway\"]" + bb + ";way[\"railway\"=\"rail\"]" + bb + ";"
+                + "way[\"waterway\"]" + bb + ";way[\"natural\"~\"water|wood\"]" + bb + ";"
+                + "way[\"leisure\"~\"park|garden|pitch|nature_reserve\"]" + bb + ";"
+                + "way[\"landuse\"~\"grass|forest|meadow|recreation_ground\"]" + bb + ";"
+                + "way[\"amenity\"]" + bb + ";way[\"shop\"]" + bb + ";way[\"tourism\"]" + bb + ";"
+                + "node[\"natural\"=\"tree\"]" + bb + ";node[\"amenity\"]" + bb + ";node[\"shop\"]" + bb + ";"
+                + "node[\"tourism\"]" + bb + ";node[\"place\"][\"name\"]" + bb + ";"
+                + (box.buildings ? "way[\"building\"]" + bb + ";way[\"building:part\"]" + bb + ";" : "")
+                + "relation[\"building\"]" + bb + ";"
+                + "relation[\"amenity\"~\"school|university|college|kindergarten|hospital\"]" + bb + ";"
                 + ");out geom;";
         String form = "data=" + URLEncoder.encode(ql, "UTF-8");
 

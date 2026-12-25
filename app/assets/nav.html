@@ -366,8 +366,8 @@ function groundAt(sx,sy){
 /* Lane1 perf governor: frame-time EMA -> tier. Tier cuts render scale, particle
    cap for the next rebuild and label refresh rate, with
    hysteresis so it does not flap. */
-var NAVPERF={tier:0,ema:33,slow:0,fast:0,coolUntil:0,maxPts:320000,
-  dprCap:[1.5,1.25,1.0],pts:[320000,240000,160000],labelMs:[16,24,40]};
+var NAVPERF={tier:0,ema:33,slow:0,fast:0,coolUntil:0,maxPts:420000,
+  dprCap:[1.5,1.25,1.0],pts:[420000,320000,220000],labelMs:[16,24,40]};
 /* ---------- WebGL 粒子 ---------- */
 var canvas=$("gl"),gl=null,prog=null,locs={};
 var clouds={};   // name -> {buf,count,pulse}
@@ -530,8 +530,12 @@ function wantRadius(){
   var cap=dataSaver()?1150:((navigating&&mode==="car")?1500:1850);
   return Math.max(520,Math.min(cap,cam.dist*0.95));
 }
+function slowData(){ /* 只有极慢网/省流才禁 POI 与建筑；3G/4G/5G 正常加载 */
+  try{var c=navigator.connection;
+    return !!(c&&(c.saveData||/^(slow-)?2g$/.test(c.effectiveType||"")))}catch(e){return false}
+}
 function wantBuildings(r){ /* 驾车导航中建筑粒子帮不上忙, 只拉道路省流量/省电 */
-  return r<=1450&&!dataSaver()&&!(navigating&&mode==="car")
+  return r<=1800&&!slowData()&&!(navigating&&mode==="car")
     &&!((myPos&&myPos.speed||0)>8);
 }
 function needLoad(){
@@ -761,7 +765,7 @@ function buildFromWays(ways){
   builtLod=lodBucket(cam.dist);
   LOD_SP=LOD_TABLE[builtLod].sp;LOD_DETAIL=LOD_TABLE[builtLod].detail;
   /* 放大档只建近处(细粒铺满), 缩小档看得远但每栋更疏 */
-  var viewR=Math.max(430,Math.min(3800,cam.dist*1.3));
+  var viewR=Math.max(520,Math.min(4400,cam.dist*1.6));
   var arr=[],decor=[];
   var order={building:0,water:1,green:2,road:3};
   var kxx=kx();
@@ -772,7 +776,7 @@ function buildFromWays(ways){
     if(a.kind==="building"&&b.kind==="building")return a._d-b._d;
     return 0;});
   var sorted=ways.slice().sort(function(a,b){return (order[a.kind]||2)-(order[b.kind]||2)});
-  var bSeen=0,bCap=LOD_DETAIL>=3?520:(LOD_DETAIL===2?1000:(LOD_DETAIL===1?760:560));
+  var bSeen=0,bCap=LOD_DETAIL>=3?1400:(LOD_DETAIL===2?2200:(LOD_DETAIL===1?1600:950));
   sorted=sorted.filter(function(w){
     if(w.kind!=="building")return true;
     if(w._d>viewR)return false;
@@ -821,36 +825,75 @@ function buildParticles(elements){
   var ways=[];mapLabels=[];treePts=[];
   for(var i=0;i<elements.length;i++){
     var el=elements[i],tags=el.tags||{};
+    var isSchool=/^(school|university|college|kindergarten)$/.test(tags.amenity||"");
+    var poiIcon=POI_ICON[tags.amenity||tags.shop||tags.tourism]||"";
     if(el.type==="node"){
       if(tags.natural==="tree"){treePts.push([el.lat,el.lon]);continue}
       if(tags.name){
         if(tags.place){
           var tier={city:0,town:1,suburb:1,quarter:2,neighbourhood:2,village:2,hamlet:3,locality:3}[tags.place];
           mapLabels.push({n:tags.name,lat:el.lat,lon:el.lon,t:"area",tier:tier==null?3:tier,i:"◎"});
-        }else mapLabels.push({n:tags.name,lat:el.lat,lon:el.lon,t:"poi",
-          i:POI_ICON[tags.amenity||tags.shop||tags.tourism]||"◆"});
+        }else if(isSchool) mapLabels.push({n:tags.name,lat:el.lat,lon:el.lon,t:"area",tier:2,i:"学"});
+        else mapLabels.push({n:tags.name,lat:el.lat,lon:el.lon,t:"poi",i:poiIcon||"◆"});
+      }
+      continue;
+    }
+    if(el.type==="relation"){
+      var mem=el.members||[], relBuilding=tags.building!==undefined&&tags.building!=="no", relKind=null;
+      if(relBuilding)relKind="building";
+      else if(isSchool||tags.amenity||tags.leisure||tags.landuse)relKind="green";
+      else if(tags.natural==="water"||tags.waterway)relKind="water";
+      if(relKind){
+        for(var mi=0;mi<mem.length;mi++){
+          var mm=mem[mi];
+          if(mm.type!=="way"||!mm.geometry||mm.geometry.length<2)continue;
+          var mf=[];mm.geometry.forEach(function(g){mf.push(g.lat,g.lon)});
+          if(relKind==="building")ways.push({kind:"building",h:buildingHeight(tags,mf[0]*1000+mf[1]),flat:mf,
+            roof:tags["roof:shape"]||"",bt:tags.building||"yes"});
+          else ways.push({kind:relKind,flat:mf});
+        }
+        if(tags.name){
+          var bd=el.bounds,lc=null;
+          if(bd&&bd.minlat!=null)lc=[(bd.minlat+bd.maxlat)/2,(bd.minlon+bd.maxlon)/2];
+          else{for(var mj=0;mj<mem.length;mj++)if(mem[mj].geometry&&mem[mj].geometry.length){lc=[mem[mj].geometry[0].lat,mem[mj].geometry[0].lon];break}}
+          if(lc){
+            if(isSchool)mapLabels.push({n:tags.name,lat:lc[0],lon:lc[1],t:"area",tier:2,i:"学"});
+            else if(relBuilding)mapLabels.push({n:tags.name,lat:lc[0],lon:lc[1],t:"building",i:"▦"});
+            else if(tags.name)mapLabels.push({n:tags.name,lat:lc[0],lon:lc[1],t:"poi",i:poiIcon||"◆"});
+          }
+        }
       }
       continue;
     }
     if(!el.geometry||el.geometry.length<2)continue;
     var flat=[];
     el.geometry.forEach(function(g){flat.push(g.lat,g.lon)});
+    var handled=false;
     if(tags.building!==undefined||tags["building:part"]!==undefined){
       if(tags.building==="no")continue;
       ways.push({kind:"building",h:buildingHeight(tags,flat[0]*1000+flat[1]),flat:flat,
         roof:tags["roof:shape"]||"",bt:tags.building||tags["building:part"]||""});
-      if(tags.name)mapLabels.push({n:tags.name,lat:flat[0],lon:flat[1],t:"building",i:"▦"});
-    }else if(tags.natural==="water"||tags.waterway)
-      ways.push({kind:"water",flat:flat});
-    else if(tags.leisure||tags.landuse)
-      ways.push({kind:"green",flat:flat});
-    else if(tags.highway||tags.railway){
-      ways.push({kind:"road",cls:tags.highway||"railway",flat:flat,n:tags.name||""});
+      handled=true;
+      if(tags.name){
+        if(isSchool)mapLabels.push({n:tags.name,lat:flat[0],lon:flat[1],t:"area",tier:2,i:"学"});
+        else mapLabels.push({n:tags.name,lat:flat[0],lon:flat[1],t:"building",i:"▦"});
+      }
+    }else if(tags.natural==="water"||tags.waterway){
+      ways.push({kind:"water",flat:flat});handled=true;
+    }else if(tags.leisure||tags.landuse||isSchool){
+      ways.push({kind:"green",flat:flat});handled=true;
+    }else if(tags.highway||tags.railway){
+      ways.push({kind:"road",cls:tags.highway||"railway",flat:flat,n:tags.name||""});handled=true;
       if(tags.name){
         var m=(flat.length>>2)*2,m2=Math.min(flat.length-2,m+4);
         mapLabels.push({n:tags.name,lat:flat[m],lon:flat[m+1],lat2:flat[m2],lon2:flat[m2+1],
           t:"road",cls:tags.highway||""});
       }
+    }
+    /* 非建筑区域的 POI（学校/医院/商场…）：补标签，学校用「学」大字标出 */
+    if(!handled&&tags.name&&(isSchool||poiIcon||tags.amenity||tags.shop||tags.tourism)){
+      if(isSchool)mapLabels.push({n:tags.name,lat:flat[0],lon:flat[1],t:"area",tier:2,i:"学"});
+      else mapLabels.push({n:tags.name,lat:flat[0],lon:flat[1],t:"poi",i:poiIcon||"◆"});
     }
   }
   dedupeLabels();buildLabelEls();

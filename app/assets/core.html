@@ -2016,6 +2016,7 @@ function handle(t) {
   if (t.standby && FORMS[t.standby] && t.standby !== STANDBY) { STANDBY = t.standby; if (formOf(state) !== morph.to) { goForm(formOf(state)); rebuild(); } }
   if (t.grade) setGrade(t.grade);
   if (typeof t.hud === 'boolean') hudEnabled = t.hud;
+  if (typeof t.micro === 'boolean') { var _m = document.getElementById('micro'); if (_m) _m.style.display = t.micro ? '' : 'none'; }
   if (Array.isArray(t.safe) && t.safe.length === 4 && t.safe.every(Number.isFinite)) SAFE = t.safe;   // [left, top, right, bottom] free of the host's panels
   if (t.morph !== undefined && t.morph !== null) {   // Lane5: 0 mobius 1 crown 2 halo 3 infinity 4 scatter 5 charge, or a state/form name
     const names = ['idle', 'thinking', 'halo', 'infinity', 'scatter', 'charge'];
