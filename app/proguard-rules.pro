@@ -1,0 +1,2 @@
+-keep class com.jingzhao.vizor.VizorBridge { *; }
+-keepattributes *JavascriptInterface*
