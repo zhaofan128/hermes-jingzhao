@@ -633,11 +633,6 @@ public class Agent {
         a.h.postDelayed(pendingSilence, delay);
     }
 
-    public static void cancelSilenceWatch(MainActivity a) {
-        if (a != null && pendingSilence != null) a.h.removeCallbacks(pendingSilence);
-        pendingSilence = null;
-    }
-
     /**
      * 沉默决策（供 proactiveTick 每分钟轮询时替代手写判断，也可单独调）：
      * 到点且不打扰才返回要说的话并消耗一段沉默额度，否则 null。调用方负责播报，

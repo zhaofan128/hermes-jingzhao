@@ -472,7 +472,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     TextView hudHead(String s){ TextView t=tv("▍"+s,12,HUD_EMBER);
         notoText(t,true,0.16f);
         t.setPadding(0,dp(18),0,dp(6)); return t; }
-    LinearLayout chipRow; View sideL,sideR; TextView loadingView; boolean thinkingUi=false; int thinkStep=0;
+    TextView loadingView; boolean thinkingUi=false; int thinkStep=0;
     protected void onCreate(Bundle b){ super.onCreate(b); sp=getSharedPreferences("hermes",MODE_PRIVATE); translateMode=sp.getBoolean("translateMode",false);
         if(sp.getLong("first",0)==0) sp.edit().putLong("first",System.currentTimeMillis()).apply();
         if(!sp.getBoolean("v14fix",false)) sp.edit().putBoolean("localMode",false).putBoolean("v14fix",true).apply();
@@ -778,14 +778,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 c.setAlpha(0f); c.setTranslationY(dp(14));
                 c.animate().alpha(1f).translationY(0f).setStartDelay(Math.min(i,10)*28L).setDuration(260).start(); } });
         }catch(Exception ignored){} }
-    long lastSpeechLevelAt=0;
-    /** Lane1: 播报电平同步入口(OfflineTts/Tts 每块 PCM 算 RMS 后调用即可)。
-        节流 80ms: 波形与核心 speaking 包络跟真实声音走, 不再靠正弦假动画。 */
-    void speechLevel(float v){ long nowMs=System.currentTimeMillis();
-        if(nowMs-lastSpeechLevelAt<80) return; lastSpeechLevelAt=nowMs;
-        float lv=Math.max(0f,Math.min(1f,v)); lastSpeechLevel=lv;
-        if(wave!=null&&wave.getVisibility()==View.VISIBLE) wave.push(lv);
-        corePost("{type:'vizor-silk',tokenRate:"+lv+"}"); }
     void interruptAll(){ gen++; stopThinking(); if(streamConn!=null){ try{streamConn.disconnect();}catch(Exception e){} }
         if(tts!=null) tts.stop(); OfflineTts.stop(); OfflineAsr.stop(); cloudGen++; ttsQueue=0; coreState("idle"); }
     void playSfx(String name){ try{ android.content.res.AssetFileDescriptor fd=getAssets().openFd("sfx/"+name);

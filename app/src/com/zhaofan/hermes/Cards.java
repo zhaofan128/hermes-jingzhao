@@ -48,11 +48,6 @@ public class Cards {
                 .setStartDelay(Math.min(idx, 12) * 45L).setDuration(320)
                 .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
     }
-    static void enter(MainActivity a, View v, int idx) {
-        prepareEnter(a, v);
-        v.post(() -> playEnter(a, v, idx));
-    }
-
     // ================= 结果卡片 =================
 
     /** 深色 HUD 卡片 dialog：标题 + 正文滚动（可选中复制）+ 知道了。任意线程可调。 */

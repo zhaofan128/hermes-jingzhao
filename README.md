@@ -41,6 +41,14 @@ bash app/build.sh
 - 导航 `nav.html` 流畅度优化：标签刷新由 260–650ms 改为与手势同帧（拖动 60fps）、`translate3d` GPU 合成层、轻量描边替代 8 层阴影、预排序标签布局与缓存 DOM 写入、放宽自适应降级避免重建闪烁。
 - 修复流式对话线程可见性、HTTP 连接/Reader 泄漏，补齐流式 `usage.total_tokens` 统计，修复 `app/build.sh` 个人路径硬编码。
 
+## 仓库精简（2.8）
+
+仅保留 Android 工程本体，已移除与本 App 运行无关的原项目遗留：
+
+- 根目录 Web 后端 / 前端 / 原型 / 文档：`backend/`、`frontend/`、`core-proto-A/B/C.html`、`core-spec.md`、`deploy-altare.md`、`.env.example`、`run.sh`、`test_api.py`
+- 未被引用的资产：`app/assets/classifier/`、`app/assets/vizor-mark-light.svg`
+- 未调用的死代码：`MainActivity.speechLevel` / `chipRow` / `sideL` / `sideR`、`Cards.enter`、`Agent.cancelSilenceWatch`
+
 ## 智能体接入
 
 应用内「设置」填任意 OpenAI 兼容 `/v1/chat/completions` 地址、API key 与模型名即可；留空或开本地模式则走本地管家内核。
