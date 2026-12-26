@@ -151,7 +151,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         final float[] measured=new float[1];
         long lastFrame=0;
         TelemetryDeck(){ super(MainActivity.this); passThrough(this); setElevation(dp(4));
-            logs.add("CORE LINK ESTABLISHED"); logs.add("VIZOR OPTICAL OS 2.8"); }
+            logs.add("CORE LINK ESTABLISHED"); logs.add("VIZOR OPTICAL OS 2.9.0"); }
         void log(String s){ if(s==null||s.trim().isEmpty())return;
             logs.add(0,s.trim().toUpperCase().replaceAll("\\s+"," "));
             while(logs.size()>8)logs.remove(logs.size()-1); invalidate(); }
@@ -1850,7 +1850,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         LinearLayout aboutCard=vizorCard("ABOUT","关于与用量");
         vizorTip(aboutCard,"用量统计：API 调用 "+sp.getLong("calls",0)+" 次，累计 "+sp.getLong("tokens",0)
             +" tokens（以接口返回 usage 为准，无返回记 0）");
-        vizorTip(aboutCard,"景兆 HERMES 2.8 · VIZOR Optical Core · 离线中文语音/流式识别随包内置 · 云音色支持 Fish Audio 免费模型");
+        vizorTip(aboutCard,"景兆 HERMES 2.9.0 · VIZOR Optical Core · 离线中文语音/流式识别随包内置 · 云音色支持 Fish Audio 免费模型");
         addVizorCard(lay,aboutCard);
 
         // ---------- FOOTER ----------

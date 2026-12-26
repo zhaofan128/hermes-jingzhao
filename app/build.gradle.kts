@@ -27,8 +27,8 @@ android {
         applicationId = "com.zhaofan.hermes"
         minSdk = 26
         targetSdk = 34
-        versionCode = 28
-        versionName = "2.8"
+        versionCode = 29
+        versionName = "2.9.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

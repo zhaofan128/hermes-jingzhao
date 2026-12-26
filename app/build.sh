@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 景兆 HERMES 2.8 手工构建脚本（与 Gradle 二选一，均使用同一份源码）
+# 景兆 HERMES 2.9.0 手工构建脚本（与 Gradle 二选一，均使用同一份源码）
 # 自动定位 JDK / Android SDK / sherpa-onnx AAR，不依赖个人机器路径。
 set -e
 cd "$(dirname "$0")"
@@ -65,7 +65,7 @@ rm -rf out; mkdir -p out/classes out/dex out/aar out/gen out/res
 (cd out/aar && unzip -qo "$AAR" classes.jar "jni/arm64-v8a/*" "jni/armeabi-v7a/*")
 "$BT/aapt2" compile --dir res -o out/res/res.zip
 "$BT/aapt2" link -o out/unsigned.apk -I "$AJ" --manifest AndroidManifest.xml out/res/res.zip \
-  --java out/gen --min-sdk-version 26 --target-sdk-version 34 --version-code 28 --version-name 2.8 \
+  --java out/gen --min-sdk-version 26 --target-sdk-version 34 --version-code 29 --version-name 2.9.0 \
   -A assets -0 onnx -0 bbpe -0 fst
 "$JAVAC" -encoding UTF-8 -source 17 -target 17 -cp "$AJ:out/aar/classes.jar:$KOTLIN" \
   -d out/classes $(find src -name '*.java') $(find out/gen -name '*.java')
@@ -78,6 +78,6 @@ cp -r out/aar/jni/armeabi-v7a/. out/lib/armeabi-v7a/
 (cd out && zip -q -0 unsigned.apk lib/arm64-v8a/*.so lib/armeabi-v7a/*.so)
 "$BT/zipalign" -f -p 4 out/unsigned.apk out/aligned.apk
 "$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \
-  --out out/Hermes-Jingzhao-2.8.apk out/aligned.apk
-"$BT/apksigner" verify out/Hermes-Jingzhao-2.8.apk && echo "SIGN_OK"
-ls -lh out/Hermes-Jingzhao-2.8.apk
+  --out out/Hermes-Jingzhao-2.9.0.apk out/aligned.apk
+"$BT/apksigner" verify out/Hermes-Jingzhao-2.9.0.apk && echo "SIGN_OK"
+ls -lh out/Hermes-Jingzhao-2.9.0.apk

@@ -1,8 +1,14 @@
-# 景兆 HERMES 管家 App 2.8
+# 景兆 HERMES 管家 App 2.9.0
 
 原生 Java Android 工程（`com.zhaofan.hermes`），VIZOR 玻璃莫比乌斯核心与原生 HUD、内置离线中文语音、全控无障碍、导航、记忆与智能体对话。
 
 核心 UI 与语音方案基于原作者资产：[vizor-hermes-suite](https://github.com/sjq148632-ai/vizor-hermes-suite)（MIT，见 `app/assets/VIZOR-LICENSE.txt`）。
+
+## 版本
+
+- 当前：**2.9.0**（`versionCode 29`）
+- 2.8 是项目基线版本（原仓库初始提交），之后 18 个修复/还原提交都累计在 2.9.0 中：UI 重写、语音模型内置与云通道（Fish Audio 免费 / MiniMax）、地图学校建筑补充、导航横屏伸缩 UI 与极简导航 HUD、导航加速、道路独立提亮等。
+- 从 2.9.0 起每次对外交付的 APK 都会同步递增 `versionName` / `versionCode`（见 `app/build.gradle.kts` 与 `app/build.sh`）。
 
 ## 构建
 
@@ -15,7 +21,7 @@ export ANDROID_HOME=/path/to/android-sdk   # 需 platform 34 / build-tools 34.0.
 # 方式二：原手工构建脚本，已去除个人机器硬编码路径
 export ANDROID_HOME=/path/to/android-sdk
 bash app/build.sh
-# 产物：app/out/Hermes-Jingzhao-2.8.apk
+# 产物：app/out/Hermes-Jingzhao-2.9.0.apk
 ```
 
 `sherpa-onnx-1.12.34.aar` 约 46 MB，构建时自动从官方 Release 下载到 `app/build/libs/`，不入库。仅打包 `arm64-v8a` 与 `armeabi-v7a` 原生库。模型与 `bbpe`/`fst` 资产以 `noCompress` 方式打包，首次运行复制到内部存储后常驻。
