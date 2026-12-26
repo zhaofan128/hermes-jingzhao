@@ -128,12 +128,47 @@
   #lblMe{border-color:rgba(140,220,255,.8);color:#C4E4FF}
   #bottom,#results{scrollbar-width:none}
   #bottom::-webkit-scrollbar,#results::-webkit-scrollbar{display:none}
-  @media (max-height:500px){
-    #bottom{max-height:34dvh;right:auto;width:min(520px,68vw)}
-    #zoom{top:auto;bottom:calc(10px + env(safe-area-inset-bottom));transform:none}
-    #zoom button{width:48px;height:48px;min-height:48px;font-size:18px}
-    body.navigating #top{right:auto;width:min(560px,72vw)}
-    #results{max-height:42dvh}
+  /* 横屏 / 矮屏: 顶部面板收成左侧窄栏, 底栏收左下, 缩放键右下竖排, 提示条置右下空区 */
+  @media (orientation:landscape),(max-height:520px){
+    #trafficNote{display:none}
+    .panel{border-radius:12px;padding:6px 8px}
+    #top{left:8px;right:auto;top:calc(6px + env(safe-area-inset-top));width:min(50vw,440px)}
+    #q{min-height:40px;font-size:14px;padding:8px 12px;border-radius:20px}
+    button{min-height:40px;min-width:40px;font-size:12.5px;padding:8px 10px;border-radius:20px}
+    .seg button{padding:8px 11px}
+    .row{gap:6px}.row+.row{margin-top:6px}
+    #navBtn{min-height:42px;font-size:14px;flex:1 1 84px;min-width:78px}
+    #brightRow span{font-size:11px!important}
+    #bright{height:34px;min-width:54px}
+    #bright::-webkit-slider-thumb{width:24px;height:24px}
+    #results{position:fixed;left:8px;top:calc(112px + env(safe-area-inset-top));
+      width:min(50vw,440px);max-height:46dvh;margin-top:0;z-index:26;padding:4px;
+      background:rgba(20,4,5,.97);border:1px solid rgba(255,59,42,.55);border-radius:12px}
+    #bottom{left:8px;right:auto;bottom:calc(6px + env(safe-area-inset-bottom));
+      width:min(48vw,420px);max-height:38dvh;padding:6px 10px}
+    #guide{font-size:19px}#guide small{font-size:11px;margin-top:2px}
+    #summary{font-size:13px}#status{font-size:11px;line-height:1.45}
+    #attr{font-size:8px;margin-top:3px}
+    #stepsHead{min-height:36px;padding:8px 2px;font-size:12px}
+    #zoom{right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));transform:none;gap:6px}
+    #zoom button{width:44px;height:44px;min-height:44px;font-size:18px}
+    #zoom button#znorth{font-size:12px}
+    #pill{left:auto;right:8px;top:calc(6px + env(safe-area-inset-top));bottom:auto;
+      transform:none;max-width:40vw;font-size:11px;padding:6px 10px}
+    body.navigating #pill{top:calc(6px + env(safe-area-inset-top));bottom:auto}
+    body.navigating #top{right:auto;width:min(56vw,480px)}
+    body.navigating #guide{font-size:26px}
+    #tapConfirm{left:auto;right:60px;width:min(40vw,330px);
+      bottom:calc(8px + env(safe-area-inset-bottom));padding:8px 10px;gap:6px}
+    #tapConfirm span{font-size:13px}
+    #tapGo,#tapCancel{min-height:42px;font-size:13px;padding:8px 11px}
+    #akPanel{width:min(420px,84vw);max-height:88dvh;overflow-y:auto;padding:12px 14px}
+    #akPanel h3{font-size:15px;margin-bottom:5px}#akPanel p{font-size:11.5px;margin-bottom:7px}
+    #akInput{min-height:42px;font-size:14px;margin-bottom:7px}
+    .plbl.area{font-size:15px}.plbl.area.t2{font-size:14px}.plbl.area.t3{font-size:12px;letter-spacing:1px}
+    .plbl{font-size:12px;padding:1px 6px}
+    .plbl.road{font-size:11px}
+    #lblDef,#lblMe,#lblDest{font-size:10px;padding:2px 7px}
   }
 </style>
 </head>
@@ -544,7 +579,7 @@ function needLoad(){
   if(hav(c,loaded)+r<=loaded.radius&&(!b||loaded.buildings))return false; // 仍在已加载覆盖内(含内置数据)
   if(hav(c,loaded)>Math.max(340,loaded.radius*0.42))return true;
   if(r>loaded.radius*1.55)return true;
-  if(b&&!loaded.buildings&&r<loaded.radius*0.8)return true;
+  if(b&&!loaded.buildings&&r<=loaded.radius*1.08)return true;
   return false;
 }
 function scheduleLoad(force,debounce){
@@ -553,6 +588,35 @@ function scheduleLoad(force,debounce){
   if(loadTimer&&!force&&!debounce)return;
   if(loadTimer)clearTimeout(loadTimer);
   loadTimer=setTimeout(function(){loadTimer=0;tryLoad(force)},force?60:(debounce?900:500));
+}
+function overpassQL(s,w,n,e,buildings){
+  var bb="("+s.toFixed(6)+","+w.toFixed(6)+","+n.toFixed(6)+","+e.toFixed(6)+")";
+  var q="[out:json][timeout:25];(way[\"highway\"]"+bb+";way[\"railway\"=\"rail\"]"+bb+";"
+    +"way[\"natural\"=\"water\"]"+bb+";way[\"waterway\"~\"river|canal\"]"+bb+";"
+    +"way[\"leisure\"~\"park|garden\"]"+bb+";way[\"landuse\"~\"grass|forest|meadow\"]"+bb+";";
+  if(buildings)q+="way[\"building\"]"+bb+";way[\"building:part\"]"+bb
+    +";node[\"natural\"=\"tree\"]"+bb
+    +";node[\"name\"][\"amenity\"]"+bb+";node[\"name\"][\"shop\"]"+bb
+    +";node[\"name\"][\"tourism\"]"+bb+";node[\"name\"][\"place\"]"+bb+";";
+  return q+");out geom;";
+}
+function boxOf(c,r){
+  var dLat=r/KY,dLon=r/(111320*Math.cos(c.lat*Math.PI/180));
+  return {s:c.lat-dLat,w:c.lon-dLon,n:c.lat+dLat,e:c.lon+dLon};
+}
+function sendOverpass(c,r,buildings,stage){
+  var b=boxOf(c,r),id=++reqSeq;
+  pendingOverpass[id]=function(json){onOverpass(json,c,r,buildings,stage)};
+  if(window.Bridge&&Bridge.overpass)Bridge.overpass(b.s,b.w,b.n,b.e,buildings,id);
+  else{ /* 无原生桥(预览)直连 Overpass, 它支持 CORS */
+    var ql=overpassQL(b.s,b.w,b.n,b.e,buildings);
+    fetch("https://overpass-api.de/api/interpreter",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:"data="+encodeURIComponent(ql)})
+      .then(function(x){return x.text()})
+      .then(function(t){window.onNativeOverpass(id,t)})
+      .catch(function(err){window.onNativeOverpass(id,JSON.stringify({error:String(err)}))});
+  }
 }
 function tryLoad(force){
   if(!force&&!needLoad())return;
@@ -570,54 +634,52 @@ function tryLoad(force){
     return;
   }
   var c=centerLatLon(),r=wantRadius(),buildings=wantBuildings(r);
-  var dLat=r/KY,dLon=r/(111320*Math.cos(c.lat*Math.PI/180));
-  var s=c.lat-dLat,w=c.lon-dLon,n=c.lat+dLat,e=c.lon+dLon;
   loadInFlight=true;lastLoadAt=Date.now();
   if(!navigating)pill("正在加载红色粒子地图…",true); /* 导航中不弹提示分心 */
-  var id=++reqSeq;
-  pendingOverpass[id]=function(json){onOverpass(json,c,r,buildings)};
-  if(window.Bridge&&Bridge.overpass)Bridge.overpass(s,w,n,e,buildings,id);
-  else{ /* 无原生桥(预览)直连 Overpass, 它支持 CORS */
-    var ql=overpassQL(s,w,n,e,buildings);
-    fetch("https://overpass-api.de/api/interpreter",{method:"POST",
-      headers:{"Content-Type":"application/x-www-form-urlencoded"},
-      body:"data="+encodeURIComponent(ql)})
-      .then(function(x){return x.text()})
-      .then(function(t){window.onNativeOverpass(id,t)})
-      .catch(function(err){window.onNativeOverpass(id,JSON.stringify({error:String(err)}))});
-  }
+  /* 两阶段：先发只含道路/水系/绿地的轻量查询快速出图；需要建筑时再后台补全量 */
+  sendOverpass(c,r,false,buildings?1:0);
 }
-function overpassQL(s,w,n,e,buildings){
-  var bb="("+s.toFixed(6)+","+w.toFixed(6)+","+n.toFixed(6)+","+e.toFixed(6)+")";
-  var q="[out:json][timeout:25];(way[\"highway\"]"+bb+";way[\"railway\"=\"rail\"]"+bb+";"
-    +"way[\"natural\"=\"water\"]"+bb+";way[\"waterway\"~\"river|canal\"]"+bb+";"
-    +"way[\"leisure\"~\"park|garden\"]"+bb+";way[\"landuse\"~\"grass|forest|meadow\"]"+bb+";";
-  if(buildings)q+="way[\"building\"]"+bb+";way[\"building:part\"]"+bb
-    +";node[\"natural\"=\"tree\"]"+bb
-    +";node[\"name\"][\"amenity\"]"+bb+";node[\"name\"][\"shop\"]"+bb
-    +";node[\"name\"][\"tourism\"]"+bb+";node[\"name\"][\"place\"]"+bb+";";
-  return q+");out geom;";
-}
-function onOverpass(json,center,radius,buildings){
-  loadInFlight=false;
+function onOverpass(json,center,radius,buildings,stage){
   var j;try{j=typeof json==="string"?JSON.parse(json):json}catch(e){j=null}
   if(!j||j.error||!j.elements){
+    loadInFlight=false;
     failStreak++;
     var why=j&&j.error?String(j.error):"数据没回来";
     pill("粒子地图加载失败，保留已有粒子，稍后重试",!navigating);
     if(!loaded)setStatus("先生，红色粒子地图暂时没加载出来（"+why+"）。搜索和路线还能用，网络恢复后粒子会自动补上。");
     if(retryTimer)clearTimeout(retryTimer);
     retryTimer=setTimeout(function(){scheduleLoad(false)},
-      Math.min(60000,15000*failStreak));
-  }else{
-    failStreak=0;
-    var count=buildParticles(j.elements);
-    loaded={lat:center.lat,lon:center.lon,radius:radius,buildings:buildings,count:count};
-    buildGrid();
-    if(!navigating)pill(count>0?("粒子地图已加载 · "+count+" 粒"+(buildings?"":" · 只显示道路"))
-                :"这一带 OSM 还没有道路/建筑数据",false);
-    else pill(null);
+      Math.min(60000,stage===1?12000:15000*failStreak));
+    if(loadPending){loadPending=false;scheduleLoad(false)}
+    return;
   }
+  failStreak=0;
+  var count=buildParticles(j.elements);
+  loaded={lat:center.lat,lon:center.lon,radius:radius,buildings:buildings,count:count};
+  if(stage===1){
+    /* 首屏轻量数据若已含建筑（命中全量缓存），直接视为完整 */
+    var hasB=false;
+    for(var ii=0;ii<j.elements.length;ii++){
+      var tg=j.elements[ii].tags||{};
+      if(tg.building!==undefined||tg["building:part"]!==undefined){hasB=true;break}
+    }
+    if(hasB){
+      loaded.buildings=true;buildGrid();
+      if(!navigating)pill("粒子地图已加载 · "+count+" 粒",false);else pill(null);
+      loadInFlight=false;
+      if(loadPending){loadPending=false;scheduleLoad(false)}
+      return;
+    }
+    buildGrid();
+    if(!navigating)pill("道路已就绪 · "+count+" 粒，正在补充建筑…",true);
+    sendOverpass(center,radius,true,0); /* 保持 loadInFlight，后台补全量 */
+    return;
+  }
+  buildGrid();
+  if(!navigating)pill(count>0?("粒子地图已加载 · "+count+" 粒"+(buildings?"":" · 只显示道路"))
+              :"这一带 OSM 还没有道路/建筑数据",false);
+  else pill(null);
+  loadInFlight=false;
   if(loadPending){loadPending=false;scheduleLoad(false)}
 }
 window.onNativeOverpass=function(id,json){
@@ -956,7 +1018,8 @@ function updateLabels(){
     if(d2>maxD2)continue;
     var h=l.t==="building"?30:(l.t==="area"?36:10);
     var p=project(l.lat,l.lon,h);
-    if(!p||p.x<44||p.x>viewW-44||p.y<138||p.y>viewH-118)continue;
+    var topSafe=viewH<540?104:138, botSafe=viewH<540?76:118;
+    if(!p||p.x<44||p.x>viewW-44||p.y<topSafe||p.y>viewH-botSafe)continue;
     var w=l.n.length*(l.t==="area"?21:16)+34,hh=l.t==="area"?34:27;
     var clash=false;
     for(var q=0;q<placed.length;q++)

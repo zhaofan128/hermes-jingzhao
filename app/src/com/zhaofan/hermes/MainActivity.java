@@ -26,6 +26,7 @@ import android.speech.tts.UtteranceProgressListener;
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
     SharedPreferences sp; RingView ring; TextView status, chat; EditText input;
     ScrollView scroll; TextToSpeech tts; WebView core; LinearLayout rowBar, topBar; boolean holo=false, torchOn=false; Button holoExit; TextView holoStatus; boolean translateMode=false; int morphIdx=0; boolean ttsOk=false, listening=false;
+    LinearLayout holoBar; Button holoMicBtn;
     String emotion="平静"; Handler h=new Handler(Looper.getMainLooper());
     volatile int gen=0; boolean continuous=false,wakeMode=false; volatile boolean coreReady=false; SpeechRecognizer sr; WaveView wave; Button micBtn,menuBtn; LinearLayout bottomPanel; String pendingSpeak=null,ttsDiag="未初始化"; volatile HttpURLConnection streamConn; long ttftMs=-1; int ttsQueue=0;
     long lastAsrMs=-1,lastApiMs=-1,lastTtsMs=-1,listenStart=0,speakStart=0; int recIndex=0; String lastRecKind="饮品";
@@ -475,8 +476,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     /** 统一 VIZOR 玻璃面板弹窗：header + 可滚动内容 + 可选 footer；autoHeight=false 时占屏高 92% */
     Dialog showVizorSheet(String kicker, String title, View content, View footer, boolean autoHeight){
         final Dialog[] holder=new Dialog[1];
+        boolean land=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
+        int padH=dp(land?16:10), padV=dp(land?8:26), padVb=dp(land?8:22);
         FrameLayout root=new FrameLayout(this);
-        root.setPadding(dp(10),dp(26),dp(10),dp(22));
+        root.setPadding(padH,padV,padH,padVb);
         root.setBackgroundColor(0);
         LinearLayout panel=new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(vizorPanelBg()); panel.setElevation(dp(14)); panel.setClickable(true);
@@ -490,10 +493,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         panel.addView(sv,new LinearLayout.LayoutParams(-1,0,1f));
         if(footer!=null) panel.addView(footer,new LinearLayout.LayoutParams(-1,-2));
         int screenW=getResources().getDisplayMetrics().widthPixels, screenH=getResources().getDisplayMetrics().heightPixels;
-        int availH=Math.max(dp(240),screenH-dp(26)-dp(22));
+        int availH=Math.max(dp(land?150:240),screenH-padV-padVb);
+        int panelW=land?Math.min(screenW-padH*2,dp(640)):-1;
         int panelH;
         if(autoHeight){
-            int cw=Math.max(dp(200),screenW-dp(20));
+            int cw=Math.max(dp(200),(land&&panelW>0)?panelW:screenW-dp(20));
             int ch=0, fh=0;
             if(content!=null){
                 content.measure(View.MeasureSpec.makeMeasureSpec(cw,View.MeasureSpec.AT_MOST),
@@ -508,7 +512,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             panelH=Math.min((int)(availH*0.94),dp(72)+ch+fh+dp(8));
             panelH=Math.max(panelH,dp(160));
         }else panelH=(int)(availH*0.96);
-        root.addView(panel,new FrameLayout.LayoutParams(-1,panelH,Gravity.CENTER));
+        root.addView(panel,new FrameLayout.LayoutParams(panelW,panelH,Gravity.CENTER));
         Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         d.setContentView(root);
@@ -519,6 +523,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             w.setBackgroundDrawable(new ColorDrawable(0));
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.setDimAmount(lightMode==0?0.78f:0.9f);
+            try{ w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); }catch(Exception ignored){}
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT);
         }
         holder[0]=d;
@@ -597,7 +602,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     AlertDialog hudShow(AlertDialog.Builder b,float wr,int height){ AlertDialog d=b.create(); d.show(); Window w=d.getWindow();
         if(w!=null){ w.setBackgroundDrawable(hudBg()); w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); w.setDimAmount(lightMode==0?0.74f:0.88f);
             w.setWindowAnimations(android.R.style.Animation_Dialog);
-            w.setLayout((int)(getResources().getDisplayMetrics().widthPixels*wr),height); }
+            int ww=(int)(getResources().getDisplayMetrics().widthPixels*wr);
+            if(getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE) ww=Math.min(ww,dp(620));
+            w.setLayout(ww,height); }
         TextView title=(TextView)d.findViewById(android.R.id.title);
         if(title!=null){ title.setTextColor(HUD_TEXT); title.setTextSize(17);
             notoText(title,true,0.08f);
@@ -739,6 +746,24 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         holoExit.setOnClickListener(v->{ if(holo) toggleHolo(); });
         FrameLayout.LayoutParams ep=new FrameLayout.LayoutParams(-2,dp(52),Gravity.BOTTOM|Gravity.RIGHT);
         ep.bottomMargin=dp(14); ep.rightMargin=dp(14); root.addView(holoExit,ep); // 右下拇指区,单手可退
+        // 全息模式底部快捷条：语音/输入/菜单（全息不再只能看）
+        holoBar=new LinearLayout(this); holoBar.setOrientation(LinearLayout.HORIZONTAL);
+        holoBar.setGravity(Gravity.CENTER_VERTICAL); holoBar.setVisibility(View.GONE);
+        holoBar.setElevation(dp(8)); holoBar.setPadding(dp(4),dp(4),dp(4),dp(4));
+        GradientDrawable hbb=grad(0xCC2A0706,0xCC170404,24); hbb.setStroke(Math.max(1,dp(1)),0x66FF3B2A);
+        holoBar.setBackground(hbb);
+        holoMicBtn=btn("\uD83C\uDFA4 语音");
+        holoMicBtn.setOnClickListener(v->{ long nowMs=System.currentTimeMillis();
+            if(nowMs-lastMicAt<700) return; lastMicAt=nowMs; interruptAll(); Voice.listen(this); });
+        Button holoIn=btn("\u2328 输入"); holoIn.setOnClickListener(v->holoInput());
+        Button holoMenu=btn("\u2630 菜单"); holoMenu.setOnClickListener(v->menu());
+        LinearLayout.LayoutParams hblp1=new LinearLayout.LayoutParams(-2,-2); hblp1.rightMargin=dp(6);
+        holoBar.addView(holoMicBtn,hblp1);
+        holoBar.addView(holoIn,new LinearLayout.LayoutParams(-2,-2));
+        LinearLayout.LayoutParams hblp2=new LinearLayout.LayoutParams(-2,-2); hblp2.leftMargin=dp(6);
+        holoBar.addView(holoMenu,hblp2);
+        FrameLayout.LayoutParams hbp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        hbp.bottomMargin=dp(10); root.addView(holoBar,hbp);
         LinearLayout bottom=new LinearLayout(this); bottom.setOrientation(LinearLayout.VERTICAL);
         bottom.setPadding(dp(16),dp(5),dp(16),dp(8)); bottom.setElevation(dp(10));
         bottom.setBackground(bottomBg(false));
@@ -1540,7 +1565,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=0){
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},1); return; }
         if(!SpeechRecognizer.isRecognitionAvailable(this)){ recordFallback(); return; }
-        coreState("listening"); wave.setVisibility(View.VISIBLE); micBtn.setText("\uD83D\uDD34 聆听中…点停结束");
+        coreState("listening"); wave.setVisibility(View.VISIBLE); setMicText("\uD83D\uDD34 聆听中…点停结束");
         if(sr!=null){ try{sr.destroy();}catch(Exception e){} }
         sr=SpeechRecognizer.createSpeechRecognizer(this);
         sr.setRecognitionListener(new RecognitionListener(){
@@ -1578,7 +1603,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE,getPackageName());
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1200);
         try{ sr.startListening(i); }catch(Exception e){ endListen(); recordFallback(); } }
-    void endListen(){ wave.setVisibility(View.INVISIBLE); micBtn.setText("\uD83C\uDFA4 语音"); coreState("idle"); }
+    void setMicText(String t){ if(micBtn!=null) micBtn.setText(t); if(holoMicBtn!=null) holoMicBtn.setText(t); }
+    void endListen(){ wave.setVisibility(View.INVISIBLE); setMicText("\uD83C\uDFA4 语音"); coreState("idle"); }
     public void onRequestPermissionsResult(int rc,String[] perms,int[] res){ super.onRequestPermissionsResult(rc,perms,res);
         if(rc==1) Voice.onMicPermissionResult(this,res); }
     protected void onResume(){ super.onResume(); Voice.onResumeCheck(this); startLightSensor(); }
@@ -1594,7 +1620,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 .showSoftInput(input,0); })
             .setNegativeButton("知道了",null)); return; }
         if(recording){ recording=false; return; }
-        recording=true; wave.setVisibility(View.VISIBLE); micBtn.setText("\uD83D\uDD34 录音中…再点语音结束");
+        recording=true; wave.setVisibility(View.VISIBLE); setMicText("\uD83D\uDD34 录音中…再点语音结束");
         coreState("listening");
         new Thread(()->{ try{
             int srHz=16000; int minBuf=AudioRecord.getMinBufferSize(srHz,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
@@ -1612,7 +1638,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     if(rms>0.012) lastLoud=System.currentTimeMillis();
                     if(System.currentTimeMillis()-t0>1500&&System.currentTimeMillis()-lastLoud>1200) break; } }
             ar.stop(); ar.release(); recording=false;
-            h.post(()->{ wave.setVisibility(View.INVISIBLE); micBtn.setText("\uD83C\uDFA4 语音"); coreState("thinking"); });
+            h.post(()->{ wave.setVisibility(View.INVISIBLE); setMicText("\uD83C\uDFA4 语音"); coreState("thinking"); });
             byte[] wav=wavEncode(pcm.toByteArray(),srHz);
             String text=transcribe(wav);
             h.post(()->{ if(text!=null&&!text.trim().isEmpty()) ask(text.trim());
@@ -1795,6 +1821,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         vizorField(voiceCard,"云语音 Key",ttsKey,true);
         vizorField(voiceCard,"云语音模型",ttsModel,false);
         vizorField(voiceCard,"云音色 voice_id",ttsVoice,false);
+        vizorActionRow(voiceCard,"测试云语音连通性（不耗额度）","检查地址解析与连接；提示 DNS 污染/超时/被阻断",
+            v->Tts.testCloud(this,ttsBase.getText().toString().trim()));
         vizorSub(voiceCard,"识别接口 · 可选云转写");
         vizorField(voiceCard,"语音转写接口",asrBase,false);
         vizorField(voiceCard,"转写接口 Key",asrKey,true);
@@ -1840,6 +1868,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 .putString("ttsBase",ttsBase.getText().toString().trim()).putString("ttsKey",ttsKey.getText().toString().trim())
                 .putString("ttsModel",ttsModel.getText().toString().trim()).putString("ttsVoice",ttsVoice.getText().toString().trim())
                 .putBoolean("freeTts",freeTts.isChecked()).putBoolean("offlineTts",offlineTts.isChecked()).apply();
+            Tts.resetCloudBackoff(); OfflineTts.resetBroken(); // 新配置立即重试云，并给离线一次复探
             if(ttsOk){ tts.setPitch(pitch.getProgress()/50f); tts.setSpeechRate(rate.getProgress()/50f); }
             core.evaluateJavascript("setPaused("+(power.isChecked()?"true":"false")+")",null);
             append("景兆","设置记下了，先生。");
@@ -1881,15 +1910,38 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             menuBtn.setVisibility(View.GONE); bottomPanel.setVisibility(View.GONE);
             if(hudTop!=null) hudTop.setVisibility(View.GONE);
             if(vMarkView!=null) vMarkView.setVisibility(View.GONE);
-            holoExit.setVisibility(View.VISIBLE); holoStatus.setVisibility(View.VISIBLE); updateHoloStatus();
+            holoExit.setVisibility(View.VISIBLE); holoStatus.setVisibility(View.VISIBLE);
+            if(holoBar!=null){ holoBar.setVisibility(View.VISIBLE); holoBar.bringToFront(); }
+            updateHoloStatus();
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            speak("全息模式，先生。点右上角退出，或按返回键。"); }
+            speak("全息模式，先生。底部可语音、输入、菜单；右上角或返回键退出。"); }
         else{ setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
             menuBtn.setVisibility(View.VISIBLE); bottomPanel.setVisibility(View.VISIBLE); applyLayout();
             if(hudTop!=null) hudTop.setVisibility(View.VISIBLE);
             if(vMarkView!=null) vMarkView.setVisibility(View.VISIBLE);
             holoExit.setVisibility(View.GONE); holoStatus.setVisibility(View.GONE);
+            if(holoBar!=null) holoBar.setVisibility(View.GONE);
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN); } }
+    void holoInput(){
+        final Dialog[] dd=new Dialog[1];
+        EditText e=new EditText(this); e.setSingleLine(true);
+        LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14),dp(10),dp(14),dp(10));
+        vizorField(box,"全息模式 · 对景兆说",e,false);
+        LinearLayout bar=new LinearLayout(this); bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL); bar.setPadding(dp(14),dp(10),dp(14),dp(12));
+        Button cancel=btn("取消"); cancel.setOnClickListener(v->{ if(dd[0]!=null) dd[0].dismiss(); });
+        Button send=btn("发送"); btnPrimary(send);
+        send.setOnClickListener(v->{ String str=e.getText().toString().trim(); if(str.isEmpty()) return;
+            if(dd[0]!=null) dd[0].dismiss(); interruptAll(); ask(str); });
+        LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(0,dp(48),1f); clp.rightMargin=dp(8);
+        bar.addView(cancel,clp);
+        bar.addView(send,new LinearLayout.LayoutParams(0,dp(48),1.2f));
+        dd[0]=showVizorSheet("HOLO INPUT","全息 · 输入",box,bar,true);
+        e.postDelayed(()->{ try{ e.requestFocus();
+            android.view.inputmethod.InputMethodManager im=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+            if(im!=null) im.showSoftInput(e,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT); }catch(Exception ignored){} },220);
+    }
     void updateHoloStatus(){ if(holoStatus==null) return;
         java.text.SimpleDateFormat f=new java.text.SimpleDateFormat("M月d日 EEEE HH:mm",java.util.Locale.CHINA);
         Intent bi=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -1898,7 +1950,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         holoStatus.setText("景兆 HERMES · 全息\n"+f.format(new java.util.Date())+" · MOOD "+emotion
             +"\n陪伴第"+days+"天 · 记忆 "+history().length()+" 条 · 电量 "+lvl+"%"
             +"\n声音："+(sp.getBoolean("offlineTts",true)?"内置离线":"旧通道")
-            +"\n拖动旋转 · 双指缩放 · 双击复位 · 顶部下滑/返回键退出"); }
+            +"\n拖动旋转 · 双指缩放 · 双击复位");
+        holoStatus.append("\n底部：语音 / 输入 / 菜单 · 右上「退出全息」或返回键"); }
     public void onBackPressed(){ if(holo){ toggleHolo(); return; } super.onBackPressed(); }
     // 核心触摸: 只转核心内部相机(拖动惯性在 core 内), 绝不旋转/缩放 WebView 平面(那会倾斜成梯形)
     // 双指捏合 -> 核心相机距离; 双击 -> 弹簧复位+触感; 全息顶部下滑退出; 其余触摸原样交给核心

@@ -1035,24 +1035,28 @@ public class Nav {
         // 超时分级: 跨度越大/含建筑, QL 与读超时越宽
         double latSpan = box.n - box.s;
         int qlTimeout, connectMs, readMs;
-        if (!box.buildings && latSpan <= 0.025)      { qlTimeout = 12; connectMs = 6000;  readMs = 15000; }
-        else if (latSpan <= 0.045)                   { qlTimeout = 20; connectMs = 8000;  readMs = 25000; }
-        else                                         { qlTimeout = 30; connectMs = 10000; readMs = 40000; }
-        if (box.buildings) readMs += 14000;
-        long deadline = System.currentTimeMillis() + Math.min(75000L, readMs * 2L + 20000L);
+        if (!box.buildings && latSpan <= 0.03)       { qlTimeout = 10; connectMs = 5000; readMs = 12000; }
+        else if (!box.buildings)                     { qlTimeout = 15; connectMs = 6000; readMs = 18000; }
+        else if (latSpan <= 0.045)                   { qlTimeout = 18; connectMs = 6000; readMs = 20000; }
+        else                                         { qlTimeout = 25; connectMs = 7000; readMs = 26000; }
+        if (box.buildings) readMs += 8000;
+        long deadline = System.currentTimeMillis() + Math.min(56000L, readMs * 2L + 12000L);
         String bb = String.format(Locale.US, "(%.6f,%.6f,%.6f,%.6f)", box.s, box.w, box.n, box.e);
         String ql = "[out:json][timeout:" + qlTimeout + "];("
                 + "way[\"highway\"]" + bb + ";way[\"railway\"=\"rail\"]" + bb + ";"
                 + "way[\"waterway\"]" + bb + ";way[\"natural\"~\"water|wood\"]" + bb + ";"
                 + "way[\"leisure\"~\"park|garden|pitch|nature_reserve\"]" + bb + ";"
-                + "way[\"landuse\"~\"grass|forest|meadow|recreation_ground\"]" + bb + ";"
-                + "way[\"amenity\"]" + bb + ";way[\"shop\"]" + bb + ";way[\"tourism\"]" + bb + ";"
-                + "node[\"natural\"=\"tree\"]" + bb + ";node[\"amenity\"]" + bb + ";node[\"shop\"]" + bb + ";"
-                + "node[\"tourism\"]" + bb + ";node[\"place\"][\"name\"]" + bb + ";"
-                + (box.buildings ? "way[\"building\"]" + bb + ";way[\"building:part\"]" + bb + ";" : "")
-                + "relation[\"building\"]" + bb + ";"
-                + "relation[\"amenity\"~\"school|university|college|kindergarten|hospital\"]" + bb + ";"
-                + ");out geom;";
+                + "way[\"landuse\"~\"grass|forest|meadow|recreation_ground\"]" + bb + ";";
+        if (box.buildings) {
+            // 建筑 / POI / 学校 relation 仅在全量阶段查：首屏先出道路粒子，建筑随后补齐
+            ql += "way[\"amenity\"]" + bb + ";way[\"shop\"]" + bb + ";way[\"tourism\"]" + bb + ";"
+                    + "node[\"amenity\"]" + bb + ";node[\"shop\"]" + bb + ";"
+                    + "node[\"tourism\"]" + bb + ";node[\"place\"][\"name\"]" + bb + ";"
+                    + "way[\"building\"]" + bb + ";way[\"building:part\"]" + bb + ";"
+                    + "relation[\"building\"]" + bb + ";"
+                    + "relation[\"amenity\"~\"school|university|college|kindergarten|hospital\"]" + bb + ";";
+        }
+        ql += ");out geom;";
         String form = "data=" + URLEncoder.encode(ql, "UTF-8");
 
         // 轮换起手摊开负载; 冷却中的镜像排最后(按冷却到期先后)
@@ -1071,19 +1075,87 @@ public class Nav {
         cooling.sort(Comparator.comparingLong(m -> m.cooldownUntil));
         order.addAll(cooling);
 
-        Exception last = null; int attempt = 0;
-        for (Mirror m : order) {
+        Exception last = null; int attempt = 0; int begin = 0;
+
+        // 首轮镜像两路并发竞速：谁先返回有效数据用谁，另一路立即断开。
+        // 首个镜像卡死/超时不再阻塞整个首屏（此前串行最多等 2×readMs）。
+        if (order.size() >= 2) {
+            final Mirror m0 = order.get(0), m1 = order.get(1);
+            final AtomicReference<Object>[] res = new AtomicReference[]{new AtomicReference<>(), new AtomicReference<>()};
+            final AtomicReference<HttpURLConnection>[] conns = new AtomicReference[]{
+                    new AtomicReference<>(), new AtomicReference<>()};
+            final long raceEnd = deadline;
+            final int fConnect = connectMs, fRead = readMs;
+            Thread t0 = new Thread(() -> {
+                try { String b = overpassPost(m0.url, form, fConnect, fRead, raceEnd, conns[0]);
+                    validateOverpass(b); res[0].set(b);
+                } catch (Exception ex) { res[0].set(ex); }
+            }, "overpass-race-0");
+            Thread t1 = new Thread(() -> {
+                try { String b = overpassPost(m1.url, form, fConnect, fRead, raceEnd, conns[1]);
+                    validateOverpass(b); res[1].set(b);
+                } catch (Exception ex) { res[1].set(ex); }
+            }, "overpass-race-1");
+            t0.setDaemon(true); t1.setDaemon(true);
+            long t0ms = System.currentTimeMillis();
+            t0.start(); t1.start();
+            long waitUntil = Math.min(raceEnd, t0ms + readMs + 500L);
+            while (System.currentTimeMillis() < waitUntil) {
+                Object a = res[0].get(), b = res[1].get();
+                if (a instanceof String || b instanceof String) break;
+                if (a != null && b != null) break;
+                try { Thread.sleep(50); } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt(); break;
+                }
+            }
+            int win = res[0].get() instanceof String ? 0 : res[1].get() instanceof String ? 1 : -1;
+            if (win >= 0) {
+                Mirror wm = win == 0 ? m0 : m1;
+                Mirror lm = win == 0 ? m1 : m0;
+                Thread lt = win == 0 ? t1 : t0;
+                try { HttpURLConnection lc = conns[1 - win].get();
+                    if (lc != null) lc.disconnect(); } catch (Exception ignored) {}
+                lt.interrupt();
+                mirrorSuccess(wm);
+                String body = (String) res[win].get();
+                Log.i(TAG, "overpass(race) " + wm.host + " ok in "
+                        + (System.currentTimeMillis() - t0ms) + "ms, " + body.length() + " chars");
+                return body;
+            }
+            // 两路都失败/超时：记失败状态，剩余镜像继续串行兜底
+            begin = 2;
+            boolean fatal = false;
+            for (int i = 0; i < 2; i++) {
+                Mirror m = i == 0 ? m0 : m1;
+                Thread th = i == 0 ? t0 : t1;
+                Object r = res[i].get();
+                try { HttpURLConnection lc = conns[i].get(); if (lc != null) lc.disconnect(); } catch (Exception ignored) {}
+                th.interrupt();
+                if (r instanceof HttpError) {
+                    last = (HttpError) r; mirrorFailure(m, (HttpError) r);
+                    if (((HttpError) r).code == 400 || ((HttpError) r).code == 413) fatal = true;
+                } else if (r instanceof Exception) {
+                    last = (Exception) r; mirrorFailure(m, null);
+                } else { // 超时仍未返回，视作失败
+                    last = new Exception("镜像超时"); mirrorFailure(m, null);
+                }
+            }
+            if (fatal) { globalFailure(); throw last; }
+        }
+
+        for (int oi = begin; oi < order.size(); oi++) {
+            Mirror m = order.get(oi);
             long remain = deadline - System.currentTimeMillis();
             if (attempt > 0 && remain < 5000) break; // 总截止: 不再开新尝试
             long coolWait = m.cooldownUntil - System.currentTimeMillis();
             if (coolWait > 10000) break;             // 还在长冷却: 不硬打, 交给退避/缓存
             if (coolWait > 0) sleepQuiet(Math.min(coolWait, Math.max(0, remain - 5000)));
             if (attempt > 0) // 换镜像前短退避+抖动, 防连环请求
-                sleepQuiet(Math.min(4000L, 700L << Math.min(attempt - 1, 2))
-                        + (long) (Math.random() * 400));
+                sleepQuiet(Math.min(3000L, 500L << Math.min(attempt - 1, 2))
+                        + (long) (Math.random() * 300));
             if (attempt > 0 && deadline - System.currentTimeMillis() < 5000) break;
             attempt++;
-            int attemptReadMs = (int) Math.min(readMs + (attempt - 1) * 10000L,
+            int attemptReadMs = (int) Math.min(readMs,
                     Math.max(8000L, deadline - System.currentTimeMillis()));
             long t0 = System.currentTimeMillis();
             try {
@@ -1141,7 +1213,13 @@ public class Nav {
     // 总截止时间内读完, 响应超上限直接放弃; 非 2xx 抛 HttpError 带状态码与 Retry-After
     static String overpassPost(String url, String formBody, int connectMs, int readMs,
                                long deadlineMs) throws Exception {
+        return overpassPost(url, formBody, connectMs, readMs, deadlineMs, null);
+    }
+
+    static String overpassPost(String url, String formBody, int connectMs, int readMs,
+                               long deadlineMs, AtomicReference<HttpURLConnection> connRef) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        if (connRef != null) connRef.set(c);
         try {
             c.setConnectTimeout(connectMs); c.setReadTimeout(readMs);
             c.setRequestMethod("POST");
@@ -1173,10 +1251,12 @@ public class Nav {
                     throw new HttpError(413, -1, "区域数据过大");
                 if (System.currentTimeMillis() > deadlineMs)
                     throw new Exception("加载超时");
+                if (Thread.currentThread().isInterrupted()) throw new Exception("已取消");
             }
             return new String(o.toByteArray(), "UTF-8");
         } finally {
-            c.disconnect();
+            if (connRef != null) connRef.compareAndSet(c, null);
+            try { c.disconnect(); } catch (Exception ignored) {}
         }
     }
 

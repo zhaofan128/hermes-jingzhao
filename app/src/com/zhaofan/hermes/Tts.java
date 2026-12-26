@@ -183,7 +183,7 @@ public class Tts {
         // 2.6：配了云音色（MiniMax/OpenAI 兼容）流式云优先——博主同款链路
         // （Speech 2.8 Turbo 流式首音频约 0.59s），离线模型只作兜底。
         // 旧版离线无条件抢先，云配置形同虚设，声音自然不像、还付冷启动。
-        if (cloudConfigured(a)) {
+        if (cloudUsable(a)) {
             enqueueCloud(a, clean, flush);
             synchronized (LOCK) { lastChannel = "云音色流式（" + cloudKind(a) + "）"; }
             lat(a, "TTS路由→云流式入队", System.currentTimeMillis() - routeT0);
@@ -518,7 +518,11 @@ public class Tts {
                 ? "已配置（" + cloudKind(a) + " 流式优先，模型 "
                   + cloudModel(a) + "，音色 "
                   + cloudVoice(a) + "，speed " + cloudSpeed(a) + "，pitch " + cloudPitch(a) + "）"
-                : "未配置（设置里填 MiniMax/OpenAI 兼容地址+key 后流式优先）");
+                : "未配置（设置里填 Fish Audio / MiniMax 地址+key 后流式优先）");
+        if (cloudConfigured(a) && System.currentTimeMillis() < cloudBackoffUntil) {
+            sb.append("\n云通道退避：").append(Math.max(1, (cloudBackoffUntil - System.currentTimeMillis() + 999) / 1000))
+              .append(" 秒内直接走本地语音（上次失败：").append(cloudBackoffReason).append("）");
+        }
         sb.append("\n").append(latDiag());
         String quiet = quietReason(a, "", true);
         sb.append("\n安静判定：").append(quiet == null
@@ -526,6 +530,47 @@ public class Tts {
                 : "现在不出声（" + quiet + "），文字照常显示");
         if (localBroken) sb.append("\n本机引擎本次运行报过错，已自动绕开（点试听可复探）");
         return sb.toString();
+    }
+
+    /** 云语音连通性自检：只做 DNS 解析 + TCP 连接，不调用合成接口、不消耗额度。 */
+    public static void testCloud(final MainActivity a, final String baseOverride) {
+        if (a == null) return;
+        new Thread(() -> {
+            String base = (baseOverride == null || baseOverride.trim().isEmpty())
+                    ? a.sp.getString("ttsBase", "") : baseOverride.trim();
+            String msg;
+            long t0 = System.currentTimeMillis();
+            try {
+                if (base.isEmpty()) throw new Exception("云语音地址为空（先生成/填入地址）");
+                URL u = new URL(base.contains("://") ? base : "https://" + base);
+                String host = u.getHost();
+                int port = u.getPort() > 0 ? u.getPort()
+                        : ("https".equalsIgnoreCase(u.getProtocol()) ? 443 : 80);
+                java.net.InetAddress[] addrs = java.net.InetAddress.getAllByName(host);
+                String ip = addrs.length > 0 ? addrs[0].getHostAddress() : "?";
+                java.net.Socket s = new java.net.Socket();
+                try { s.connect(new java.net.InetSocketAddress(host, port), 4500); }
+                finally { try { s.close(); } catch (Exception ignored) {} }
+                msg = "云语音地址可连通：" + host + " → " + ip + "，" + (System.currentTimeMillis() - t0)
+                        + "ms。若合成仍失败，看设置底部的语音诊断（HTTP 错误码）。";
+                resetCloudBackoff();
+            } catch (Throwable th) {
+                String why;
+                if (th instanceof java.net.SocketTimeoutException)
+                    why = "连接超时（域名可能被 DNS 污染或网络不通；换网络/开代理，或把地址换成可用的中转）";
+                else if (th instanceof java.net.UnknownHostException)
+                    why = "域名解析失败（检查地址是否写对/DNS 是否正常）";
+                else if (th instanceof java.net.ConnectException)
+                    why = "连接被拒绝或被阻断（换网络/开代理，或换可用中转地址）";
+                else why = String.valueOf(th.getMessage());
+                msg = "云语音地址不通：" + (base.isEmpty() ? "（未填地址）" : base) + " → " + why;
+            }
+            final String out = msg;
+            a.h.post(() -> {
+                try { android.widget.Toast.makeText(a, out, android.widget.Toast.LENGTH_LONG).show(); } catch (Exception ignored) {}
+                a.append("景兆", out);
+            });
+        }, "hermes-cloud-test").start();
     }
 
     /** 试听一句并在聊天区报告实际通道；顺带复探本机引擎（清 localBroken）。 */
@@ -565,6 +610,15 @@ public class Tts {
         return !a.sp.getString("ttsBase", "").isEmpty()
             && !a.sp.getString("ttsKey", "").isEmpty();
     }
+    // 云通道刚失败（多为网络不通/超时）：60 秒内直接走本地，避免每句话都干等超时。
+    private static volatile long cloudBackoffUntil = 0;
+    private static volatile String cloudBackoffReason = "";
+    public static void resetCloudBackoff() {
+        cloudBackoffUntil = 0; cloudBackoffReason = "";
+    }
+    private static boolean cloudUsable(MainActivity a) {
+        return cloudConfigured(a) && System.currentTimeMillis() >= cloudBackoffUntil;
+    }
 
     private static boolean freeEnabled(MainActivity a) {
         return a.sp.getBoolean("freeTts", true);
@@ -576,7 +630,7 @@ public class Tts {
 
     /** 现在 speak() 会走哪条通道（与 speak 的判断保持一致）。 */
     private static String channelOf(MainActivity a) {
-        if (cloudConfigured(a)) return "云音色流式（" + cloudKind(a) + "）";
+        if (cloudUsable(a)) return "云音色流式（" + cloudKind(a) + "）";
         // 离线开关开着但已失败停用时，实际走的是旧链，诊断不能还报离线。
         if (a.sp.getBoolean("offlineTts", true) && !OfflineTts.isBroken())
             return "内置离线（Fanchen 中文男声·降调）";
@@ -1159,6 +1213,8 @@ public class Tts {
         // producer 失败且还有未念文本：落回离线/旧链（不清云配置，下次仍先试云）
         if (prodErr[0] != null && prodErrRest[0] != null && !prodErrRest[0].trim().isEmpty()
                 && cloudCheckGen(a, myGen) >= 0) {
+            cloudBackoffUntil = System.currentTimeMillis() + 60000;
+            cloudBackoffReason = describeCloud(prodErr[0]);
             synchronized (LOCK) {
                 lastError = "云流式失败：" + describeCloud(prodErr[0]);
                 lastChannel = "云音色流式（失败，已兜底）";
@@ -1167,7 +1223,7 @@ public class Tts {
             lat(a, "云流式失败兜底", 0);
             final String rest = prodErrRest[0];
             a.h.post(() -> a.append("景兆", "（先生，云声音这一下没接通："
-                    + describeCloud(prodErr[0]) + "。我切回本地声音接着念，云配置没动。）"));
+                    + describeCloud(prodErr[0]) + "。我切回本地声音接着念；60 秒内先用本地语音，云配置没动。可在设置里点「测试云语音连通性」看网络。）"));
             if (a.sp.getBoolean("offlineTts", true) && OfflineTts.speak(a, rest, true)) return;
             speakLegacy(a, rest, true, false);
         }
@@ -1256,6 +1312,10 @@ public class Tts {
                 last = e;
                 if (got[0]) { anyAudio[0] = true; throw e; } // 已出声不重试防重复
                 if (cloudCheckGen(a, gen) < 0) throw e;
+                // 网络不通/超时/DNS 失败：重试无意义，立刻回落本地，别让先生干等
+                if (e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException
+                        || e instanceof java.net.UnknownHostException || e instanceof java.net.NoRouteToHostException)
+                    throw e;
                 if (attempt == 0) Thread.sleep(150);
             }
         }
@@ -1316,8 +1376,8 @@ public class Tts {
         cloudConn = c;
         try {
             c.setRequestMethod("POST");
-            c.setConnectTimeout(5000);
-            c.setReadTimeout(12000);
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(14000);
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
             c.setRequestProperty("Authorization", "Bearer " + key);
